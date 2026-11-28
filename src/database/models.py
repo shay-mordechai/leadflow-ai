@@ -136,6 +136,10 @@ class User(Base):
     monthly_ai_messages = Column(Integer, default=0, nullable=False)
     grace_period_ends_at = Column(DateTime(timezone=True), nullable=True)
 
+    trial_ends_at = Column(DateTime(timezone=True), nullable=True)
+    meshulam_transaction_id = Column(String, nullable=True)
+    meshulam_process_token = Column(String, nullable=True)
+
     # Security: OTP is encrypted at rest
     _otp_encrypted = Column("otp_code", String, nullable=True)
     otp_expires_at = Column(DateTime, nullable=True)
@@ -231,6 +235,8 @@ class BusinessProfile(Base):
     ai_tone = Column(String, default="Professional")
     products_services = Column(Text, nullable=True)
     custom_instructions = Column(Text, nullable=True)
+    operating_hours = Column(Text, nullable=True)
+    location_service_area = Column(Text, nullable=True)
 
     summary_template = Column(Text, nullable=True)
 

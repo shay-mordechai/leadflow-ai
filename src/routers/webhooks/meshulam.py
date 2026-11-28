@@ -17,20 +17,11 @@ from src.database.models import (
     SubscriptionStatus,
     User,
 )
-from src.database.session import SessionLocal
+from src.database.session import get_db
 from src.services.communication.email import email_service
 
 router = APIRouter(tags=["Webhooks - Meshulam"])
 logger = logging.getLogger("MeshulamWebhook")
-
-
-# Professional Note: Use FastAPI Depends for safe database session management
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
 
 
 def verify_meshulam_signature(data: dict, api_key: str) -> bool:

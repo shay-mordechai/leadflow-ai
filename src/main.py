@@ -39,6 +39,7 @@ from src.routers import (
     insights,
     knowledge,
     leads,
+    onboarding,
     partners,
     phones,
     provisioning,
@@ -233,6 +234,8 @@ app.include_router(campaign.router)
 app.include_router(system.router)
 app.include_router(storage.router)
 app.include_router(health.router)
+app.include_router(onboarding.router)
+
 app.include_router(insights.router)
 app.include_router(knowledge.router)
 app.include_router(benchmark.router)
