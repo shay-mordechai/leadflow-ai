@@ -234,6 +234,18 @@ class BusinessProfile(Base):
 
     summary_template = Column(Text, nullable=True)
 
+    # Webhook & Integration Credentials
+    webhook_api_key = Column(
+        String,
+        unique=True,
+        index=True,
+        nullable=True,
+        default=lambda: uuid.uuid4().hex + uuid.uuid4().hex,
+    )
+    meta_page_id = Column(String, index=True, nullable=True)
+    instagram_account_id = Column(String, index=True, nullable=True)
+    meta_access_token = Column(Text, nullable=True)
+
     # Guided Brand DNA & Keyword Content Discovery
     brand_style = Column(Text, nullable=True)
     anti_positioning = Column(Text, nullable=True)

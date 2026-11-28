@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from src.config import settings
-from src.database.models import PhoneNumber, PlanTier, User
+from src.database.models import BusinessProfile, PhoneNumber, PlanTier, User
 
 # Local imports
 from src.database.session import get_db
@@ -94,15 +94,23 @@ async def read_users_me(user: User = Depends(get_current_user), db: Session = De
     phone = db.query(PhoneNumber).filter(PhoneNumber.owner_id == user.id).first()
 
     # SECURITY: Manually constructing the response to control data exposure
+    profile = db.query(BusinessProfile).filter(BusinessProfile.user_id == user.id).first()
     user_data = {
         "id": user.id,
         "email": user.email,
         "name": user.name,
-        "business_name": user.business_name,
-        "business_type": user.business_type,
+        "business_name": profile.business_name
+        if profile and profile.business_name
+        else user.business_name,
+        "business_type": profile.business_type
+        if profile and profile.business_type
+        else user.business_type,
         "plan_tier": user.plan_tier,
         "is_active": user.is_active,
         "assigned_phone": phone.number if phone else None,
+        "webhook_api_key": profile.webhook_api_key if profile else None,
+        "meta_page_id": profile.meta_page_id if profile else None,
+        "instagram_account_id": profile.instagram_account_id if profile else None,
     }
     return user_data
 

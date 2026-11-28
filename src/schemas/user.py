@@ -98,6 +98,9 @@ class UserResponse(BaseModel):
 
     profile_image_url: str | None = None
     assigned_phone: str | None = None
+    webhook_api_key: str | None = None
+    meta_page_id: str | None = None
+    instagram_account_id: str | None = None
     is_active: bool
 
     @model_validator(mode="after")

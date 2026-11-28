@@ -7,13 +7,14 @@ import logging
 import time
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse, PlainTextResponse
 from google import genai
 from google.genai import types
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from starlette.requests import ClientDisconnect
 
 from src.config import settings
 from src.database.models import (
@@ -123,7 +124,11 @@ async def verify_whatsapp_signature(request: Request) -> None:
         logger.warning("Missing or malformed X-Hub-Signature-256 from %s", client_host)
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Signature missing")
 
-    body = await request.body()
+    try:
+        body = await request.body()
+    except ClientDisconnect:
+        logger.warning("Client disconnected while reading WhatsApp webhook body.")
+        return Response(status_code=499)
     expected_hash = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
     received_hash = signature.split("=", 1)[1].strip().lower()
 
@@ -557,10 +562,15 @@ async def handle_whatsapp_webhook(
     request: Request,
 ) -> JSONResponse:
     """Validate and acknowledge Meta webhook requests without waiting on AI."""
-    await verify_whatsapp_signature(request)
+    sig_res = await verify_whatsapp_signature(request)
+    if isinstance(sig_res, Response):
+        return sig_res
 
     try:
         payload = await request.json()
+    except ClientDisconnect:
+        logger.warning("Client disconnected while parsing WhatsApp webhook JSON.")
+        return Response(status_code=499)
     except (json.JSONDecodeError, UnicodeDecodeError) as parse_err:
         logger.warning("Failed to parse incoming WhatsApp webhook JSON: %s", parse_err)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid JSON body")

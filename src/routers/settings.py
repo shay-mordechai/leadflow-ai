@@ -91,6 +91,8 @@ def update_settings(
                 products_services=data.products_services,
                 custom_instructions=data.custom_instructions,
                 summary_template=data.summary_template,
+                meta_page_id=data.meta_page_id,
+                instagram_account_id=data.instagram_account_id,
             )
             db.add(profile)
         else:
@@ -100,6 +102,8 @@ def update_settings(
             profile.products_services = data.products_services
             profile.custom_instructions = data.custom_instructions
             profile.summary_template = data.summary_template
+            profile.meta_page_id = data.meta_page_id
+            profile.instagram_account_id = data.instagram_account_id
 
         # 2. Upsert AI Agent (The Brain)
         agent = db.query(AIAgent).filter(AIAgent.user_id == current_user.id).first()
@@ -253,3 +257,28 @@ def _generate_master_prompt(data: AISettingsSchema) -> str:
     3. השתמש תמיד בשפה שבה הלקוח פונה אליך (ברירת מחדל: עברית).
     """
     return prompt.strip()
+
+
+@router.post("/webhook-key/rotate", status_code=status.HTTP_200_OK)
+def rotate_webhook_api_key(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Rotate the tenant's webhook API key and return the new key and URL."""
+    profile = db.query(BusinessProfile).filter(BusinessProfile.user_id == current_user.id).first()
+    new_key = uuid4().hex + uuid4().hex
+    if not profile:
+        profile = BusinessProfile(
+            id=uuid4(),
+            user_id=current_user.id,
+            webhook_api_key=new_key,
+        )
+        db.add(profile)
+    else:
+        profile.webhook_api_key = new_key
+    db.commit()
+    return {
+        "status": "success",
+        "webhook_api_key": new_key,
+        "webhook_url": f"https://my-leads.app/api/v1/webhooks/leads/{current_user.id}",
+    }

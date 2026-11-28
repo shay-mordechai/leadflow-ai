@@ -3,7 +3,7 @@
 
 import toast from 'react-hot-toast';
 import { useState } from "react";
-import { LayoutTemplate, Megaphone, Camera, Zap, Settings, X, Copy, CheckCircle2 } from "lucide-react";
+import { LayoutTemplate, Megaphone, Camera, Zap, Settings, X, Copy, CheckCircle2, RefreshCw } from "lucide-react";
 
 interface Integration {
     id: string;
@@ -18,14 +18,26 @@ interface Integration {
 
 export default function IntegrationsClient({
     webhookUrl,
+    webhookApiKey: initialApiKey,
+    metaPageId: initialMetaPageId,
+    instagramAccountId: initialIgId,
     isCampaigner
 }: {
     webhookUrl: string;
+    webhookApiKey: string;
+    metaPageId: string;
+    instagramAccountId: string;
     isCampaigner: boolean;
 }) {
     const [selectedInt, setSelectedInt] = useState<Integration | null>(null);
     const [copied, setCopied] = useState(false);
+    const [keyCopied, setKeyCopied] = useState(false);
     const [showAdvanced, setShowAdvanced] = useState(false);
+    const [apiKey, setApiKey] = useState(initialApiKey);
+    const [metaPageId, setMetaPageId] = useState(initialMetaPageId);
+    const [instagramAccountId, setInstagramAccountId] = useState(initialIgId);
+    const [rotating, setRotating] = useState(false);
+    const [savingMeta, setSavingMeta] = useState(false);
 
     const integrations: Integration[] = [
         {
@@ -36,7 +48,7 @@ export default function IntegrationsClient({
             color: "text-blue-600",
             bg: "bg-blue-50",
             description: "קבלת לידים מקמפיינים ממומנים בפייסבוק ישירות לבוט.",
-            instructions: "כדי לחבר את פייסבוק, העתק את הכתובת מטה והעבר אותה למנהל הקמפיינים שלך כדי שיגדיר אותה כ-Webhook במערכת שלו, או השתמש בתבנית ה-Zapier שלנו."
+            instructions: "הזן את מזהה דף הפייסבוק שלך (Page ID) מטה, והעבר את כתובת הקליטה למנהל הקמפיינים שלך."
         },
         {
             id: "instagram",
@@ -46,7 +58,7 @@ export default function IntegrationsClient({
             color: "text-pink-600",
             bg: "bg-pink-50",
             description: "חיבור טפסי לידים של אינסטגרם למערכת האוטומציה.",
-            instructions: "אינסטגרם מנוהלת תחת פייסבוק (Meta). העתק את הכתובת מטה והזן אותה במערכת האוטומציה שלך שמחוברת לקמפיין (Zapier / Make)."
+            instructions: "אינסטגרם מנוהלת תחת פייסבוק. הזן את מזהה חשבון האינסטגרם מטה."
         },
         {
             id: "elementor",
@@ -56,7 +68,7 @@ export default function IntegrationsClient({
             color: "text-rose-600",
             bg: "bg-rose-50",
             description: "חיבור טפסי יצירת קשר מאתר הוורדפרס שלך.",
-            instructions: "כנס לעריכת הטופס באלמנטור -> בחר 'פעולות אחרי שליחה' (Actions After Submit) -> בחר 'Webhook' -> הדבק שם את הכתובת הבאה:"
+            instructions: "כנס לעריכת הטופס באלמנטור -> בחר 'פעולות אחרי שליחה' -> בחר 'Webhook' -> הדבק שם את הכתובת הבאה:"
         },
         {
             id: "zapier",
@@ -83,101 +95,201 @@ export default function IntegrationsClient({
     const handleCopy = () => {
         navigator.clipboard.writeText(webhookUrl);
         setCopied(true);
-        toast.success('כתובת הקליטה הועתקה בהצלחה!', {
-            style: {
-                borderRadius: '10px',
-                background: '#333',
-                color: '#fff',
-            },
-        });
+        toast.success('כתובת הקליטה הועתקה בהצלחה!');
         setTimeout(() => setCopied(false), 2000);
     };
 
+    const handleCopyApiKey = () => {
+        navigator.clipboard.writeText(apiKey);
+        setKeyCopied(true);
+        toast.success('מפתח ה-API הועתק בהצלחה!');
+        setTimeout(() => setKeyCopied(false), 2000);
+    };
+
+    const handleRotateKey = async () => {
+        if (!confirm("האם אתה בטוח שברצונך ליצור מפתח חדש? המפתח הישן יפסיק לעבוד מייד.")) return;
+        setRotating(true);
+        try {
+            const res = await fetch("/api/v1/settings/webhook-key/rotate", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" }
+            });
+            const data = await res.json();
+            if (res.ok && data.webhook_api_key) {
+                setApiKey(data.webhook_api_key);
+                toast.success("נוצר מפתח אינטגרציה חדש בהצלחה!");
+            } else {
+                toast.error("שגיאה ביצירת מפתח חדש");
+            }
+        } catch {
+            toast.error("שגיאת תקשורת עם השרת");
+        } finally {
+            setRotating(false);
+        }
+    };
+
+    const handleSaveMeta = async () => {
+        setSavingMeta(true);
+        try {
+            const res = await fetch("/api/v1/settings", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    business_name: "העסק שלי",
+                    business_type: "General",
+                    meta_page_id: metaPageId,
+                    instagram_account_id: instagramAccountId
+                })
+            });
+            if (res.ok) {
+                toast.success("הגדרות Meta עודכנו בהצלחה!");
+            } else {
+                toast.error("שגיאה בשמירת הגדרות Meta");
+            }
+        } catch {
+            toast.error("שגיאת תקשורת");
+        } finally {
+            setSavingMeta(false);
+        }
+    };
+
     return (
-        <div className="space-y-8">
-            {/* Header Section */}
+        <div className="space-y-8" dir="rtl">
             <div className="mb-8">
                 <h1 className="text-3xl font-black text-slate-800 mb-2">
-                    {isCampaigner ? "מרכז אינטגרציות למשווקים" : "חיבור מקורות פרסום ודפי נחיתה"}
+                    {isCampaigner ? "מרכז אינטגרציות למשווקים" : "חיבור מקורות לידים ודפי נחיתה"}
                 </h1>
                 <p className="text-slate-600 text-lg">
                     {isCampaigner
                         ? "ניהול חיבורי קמפיינים, Webhooks וכלים מקצועיים עבור הלקוחות שלך."
-                        : "הגדר את מקורות הלידים כדי שהבוט יוכל להתחיל לפעול באופן אוטומטי."}
+                        : "הגדר את מקורות הלידים (דפי נחיתה, פייסבוק ואינסטגרם) כדי שהבוט יגיב באופן מיידי."}
                 </p>
             </div>
 
-            {/* Simplified layout for standard clients (business owners) */}
-            {!isCampaigner && (
-                <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm mb-8">
-                    <h2 className="text-xl font-bold text-slate-800 mb-4">יש לך קמפיינר או בונה אתרים?</h2>
-                    <p className="text-slate-600 mb-4">העתק את כתובת הקליטה (Webhook) והעבר אותה לאיש המקצוע שלך להגדרה בטפסים:</p>
+            {/* Lead Sources & Webhook Section */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm mb-8 space-y-6">
+                <div>
+                    <h2 className="text-xl font-bold text-slate-800 mb-2">חיבור דפי נחיתה וטפסים חיצוניים (Webhook)</h2>
+                    <p className="text-slate-600 text-sm mb-4">הדבק את כתובת הקליטה ומפתח ה-API במערכת בניית האתרים שלך (אלמנטור, Zapier, Make):</p>
                     
-                    <div className="flex items-center gap-2 mb-6">
-                        <div className="flex-grow bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 overflow-hidden">
-                            <code className="text-blue-600 font-mono text-sm whitespace-nowrap overflow-hidden text-ellipsis block w-full" dir="ltr">
-                                {webhookUrl}
-                            </code>
+                    <div className="space-y-3">
+                        <label className="block text-xs font-bold text-slate-500">כתובת קליטה (Webhook URL)</label>
+                        <div className="flex items-center gap-2">
+                            <div className="flex-grow bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 overflow-hidden">
+                                <code className="text-blue-600 font-mono text-sm whitespace-nowrap overflow-hidden text-ellipsis block w-full" dir="ltr">
+                                    {webhookUrl}
+                                </code>
+                            </div>
+                            <button 
+                                onClick={handleCopy}
+                                className={`flex items-center gap-2 px-4 py-3 rounded-xl font-bold transition-colors ${copied ? 'bg-emerald-500 text-white' : 'bg-blue-600 hover:bg-blue-700 text-white shadow-md active:scale-95'}`}
+                            >
+                                {copied ? <CheckCircle2 className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
+                                {copied ? 'הועתק!' : 'העתק'}
+                            </button>
                         </div>
-                        <button 
-                            onClick={handleCopy}
-                            className={`flex items-center gap-2 px-4 py-3 rounded-xl font-bold transition-colors ${copied ? 'bg-emerald-500 text-white' : 'bg-blue-600 hover:bg-blue-700 text-white shadow-md active:scale-95'}`}
-                        >
-                            {copied ? <CheckCircle2 className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
-                            {copied ? 'הועתק!' : 'העתק'}
-                        </button>
                     </div>
 
-                    <div className="border-t border-slate-100 pt-6">
-                        <h3 className="font-bold text-slate-800 mb-2">חיבור עצמאי לדפי נחיתה</h3>
-                        <p className="text-slate-600 text-sm mb-4">אם בנית דף נחיתה (למשל באלמנטור), הדבק את הכתובת למעלה בפעולת הטופס (Webhook).</p>
+                    <div className="mt-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                            <label className="block text-xs font-bold text-slate-500">מפתח אינטגרציה אישי (X-Webhook-Key)</label>
+                            <button 
+                                onClick={handleRotateKey}
+                                disabled={rotating}
+                                className="flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 px-3 py-1.5 rounded-lg transition-colors"
+                            >
+                                <RefreshCw className={`w-3.5 h-3.5 ${rotating ? "animate-spin" : ""}`} />
+                                צור מפתח חדש (Rotate)
+                            </button>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <div className="flex-grow bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 overflow-hidden">
+                                <code className="text-slate-700 font-mono text-sm whitespace-nowrap overflow-hidden text-ellipsis block w-full" dir="ltr">
+                                    {apiKey || "טרם נוצר מפתח"}
+                                </code>
+                            </div>
+                            <button 
+                                onClick={handleCopyApiKey}
+                                className={`flex items-center gap-2 px-4 py-3 rounded-xl font-bold transition-colors ${keyCopied ? 'bg-emerald-500 text-white' : 'bg-slate-700 hover:bg-slate-800 text-white shadow-md active:scale-95'}`}
+                            >
+                                {keyCopied ? <CheckCircle2 className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
+                                {keyCopied ? 'הועתק!' : 'העתק מפתח'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div className="border-t border-slate-100 pt-6">
+                    <h3 className="text-lg font-bold text-slate-800 mb-2">חיבור קמפיינים של פייסבוק ואינסטגרם (Lead Ads)</h3>
+                    <p className="text-slate-600 text-sm mb-4">הזן את מזהה דף הפייסבוק שלך כדי שנוכל לקלוט לידים ישירות מהמודעות הממומנות:</p>
+                    
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                        <div>
+                            <label className="block text-xs font-bold text-slate-500 mb-1">מזהה דף פייסבוק (Meta Page ID)</label>
+                            <input 
+                                type="text"
+                                value={metaPageId}
+                                onChange={(e) => setMetaPageId(e.target.value)}
+                                placeholder="לדוגמה: 1048293849182"
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-800 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                dir="ltr"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-slate-500 mb-1">מזהה חשבון אינסטגרם (Instagram Account ID)</label>
+                            <input 
+                                type="text"
+                                value={instagramAccountId}
+                                onChange={(e) => setInstagramAccountId(e.target.value)}
+                                placeholder="לדוגמה: 17841400000000"
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-800 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                dir="ltr"
+                            />
+                        </div>
+                    </div>
+
+                    <button 
+                        onClick={handleSaveMeta}
+                        disabled={savingMeta}
+                        className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-6 py-3 rounded-xl shadow-md transition-all active:scale-95 disabled:opacity-50"
+                    >
+                        {savingMeta ? "שומר..." : "שמור הגדרות Meta"}
+                    </button>
+                </div>
+            </div>
+
+            {/* Grid of integration cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {integrations.map((int) => {
+                    const Icon = int.icon;
+                    return (
+                    <div 
+                        key={int.id}
+                        onClick={() => setSelectedInt(int)}
+                        className="bg-white p-6 rounded-2xl border border-slate-200 hover:border-blue-400 hover:shadow-lg transition-all cursor-pointer group flex flex-col h-full"
+                    >
+                        <div className="flex items-start justify-between mb-4">
+                            <div className={`w-14 h-14 rounded-2xl ${int.bg} flex items-center justify-center group-hover:scale-110 transition-transform`}>
+                                <Icon className={`w-7 h-7 ${int.color}`} />
+                            </div>
+                            <span className="text-xs font-bold text-slate-400 bg-slate-50 px-2 py-1 rounded-md">{int.provider}</span>
+                        </div>
+                        <h3 className="font-black text-xl text-slate-800 mb-2">{int.name}</h3>
+                        <p className="text-slate-500 text-sm flex-grow">{int.description}</p>
                         
-                        <button 
-                            onClick={() => setShowAdvanced(!showAdvanced)}
-                            className="text-sm font-semibold text-indigo-600 hover:text-indigo-700 underline"
-                        >
-                            {showAdvanced ? "הסתר כלים מתקדמים" : "הצג אינטגרציות נוספות (Meta / APIs)"}
-                        </button>
-                    </div>
-                </div>
-            )}
-
-            {/* The Grid of Integration Cards */}
-            {(isCampaigner || showAdvanced) && (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {integrations.map((int) => {
-                        const Icon = int.icon;
-                        return (
-                        <div 
-                            key={int.id}
-                            onClick={() => setSelectedInt(int)}
-                            className="bg-white p-6 rounded-2xl border border-slate-200 hover:border-blue-400 hover:shadow-lg transition-all cursor-pointer group flex flex-col h-full"
-                        >
-                            <div className="flex items-start justify-between mb-4">
-                                <div className={`w-14 h-14 rounded-2xl ${int.bg} flex items-center justify-center group-hover:scale-110 transition-transform`}>
-                                    <Icon className={`w-7 h-7 ${int.color}`} />
-                                </div>
-                                <span className="text-xs font-bold text-slate-400 bg-slate-50 px-2 py-1 rounded-md">{int.provider}</span>
-                            </div>
-                            <h3 className="font-black text-xl text-slate-800 mb-2">{int.name}</h3>
-                            <p className="text-slate-500 text-sm flex-grow">{int.description}</p>
-                            
-                            <div className="mt-6 border-t border-slate-100 pt-4 flex items-center justify-between">
-                                <span className="text-blue-600 font-bold text-sm">התחבר עכשיו</span>
-                                <span className="text-slate-300 font-bold group-hover:text-blue-600 transition-colors">&larr;</span>
-                            </div>
+                        <div className="mt-6 border-t border-slate-100 pt-4 flex items-center justify-between">
+                            <span className="text-blue-600 font-bold text-sm">התחבר עכשיו</span>
+                            <span className="text-slate-300 font-bold group-hover:text-blue-600 transition-colors">&larr;</span>
                         </div>
-                    );
-                })}
-                </div>
-            )}
+                    </div>
+                );
+            })}
+            </div>
 
-            {/* The Modal (Popup) */}
+            {/* Modal */}
             {selectedInt && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-                    <div className="bg-white w-full max-w-xl rounded-3xl shadow-2xl overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-200">
-                        
-                        {/* Modal Header */}
+                    <div className="bg-white w-full max-w-xl rounded-3xl shadow-2xl overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-200" dir="rtl">
                         <div className="bg-slate-50 px-6 py-4 border-b border-slate-100 flex items-center justify-between">
                             <div className="flex items-center gap-3">
                                 <div className={`w-10 h-10 rounded-xl ${selectedInt.bg} flex items-center justify-center`}>
@@ -192,49 +304,30 @@ export default function IntegrationsClient({
                                 <X className="w-5 h-5" />
                             </button>
                         </div>
-
-                        {/* Modal Body */}
                         <div className="p-6 space-y-6">
                             <div>
                                 <h4 className="font-bold text-slate-800 mb-2">איך מבצעים את החיבור?</h4>
-                                <p className="text-slate-600 text-sm leading-relaxed">
-                                    {selectedInt.instructions}
-                                </p>
+                                <p className="text-slate-600 text-sm leading-relaxed">{selectedInt.instructions}</p>
                             </div>
-
-                            <div className="bg-slate-50 border border-slate-200 p-4 rounded-2xl">
-                                <label className="block text-xs font-bold text-slate-500 mb-2">הכתובת הסודית שלך (Webhook URL):</label>
+                            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
+                                <label className="block text-xs font-bold text-slate-500 mb-1">כתובת Webhook אישית</label>
                                 <div className="flex items-center gap-2">
-                                    <div className="flex-grow bg-white border border-slate-200 rounded-xl px-4 py-3 overflow-hidden">
-                                        <code className="text-blue-600 font-mono text-sm whitespace-nowrap overflow-hidden text-ellipsis block w-full" dir="ltr">
-                                            {webhookUrl}
-                                        </code>
-                                    </div>
+                                    <input 
+                                        type="text" 
+                                        readOnly 
+                                        value={webhookUrl} 
+                                        className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono text-blue-600"
+                                        dir="ltr"
+                                    />
                                     <button 
                                         onClick={handleCopy}
-                                        className={`flex items-center gap-2 px-4 py-3 rounded-xl font-bold transition-colors ${copied ? 'bg-emerald-500 text-white' : 'bg-blue-600 hover:bg-blue-700 text-white shadow-md active:scale-95'}`}
+                                        className="bg-blue-600 text-white px-3 py-2 rounded-lg text-xs font-bold hover:bg-blue-700 shrink-0"
                                     >
-                                        {copied ? <CheckCircle2 className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
-                                        {copied ? 'הועתק!' : 'העתק'}
+                                        העתק
                                     </button>
                                 </div>
-                                <p className="text-xs text-slate-400 mt-3 flex items-center gap-1 font-medium">
-                                    <span className="text-red-400 font-bold">*</span>
-                                    אל תשתף את הכתובת הזו עם מי שאינו מורשה.
-                                </p>
                             </div>
                         </div>
-
-                        {/* Modal Footer */}
-                        <div className="bg-slate-50 px-6 py-4 border-t border-slate-100 flex justify-end">
-                            <button 
-                                onClick={() => setSelectedInt(null)}
-                                className="bg-slate-800 text-white font-bold px-6 py-2.5 rounded-xl hover:bg-slate-700 transition-colors"
-                            >
-                                סגור
-                            </button>
-                        </div>
-
                     </div>
                 </div>
             )}

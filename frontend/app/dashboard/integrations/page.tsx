@@ -31,12 +31,18 @@ export default async function IntegrationsPage() {
         redirect("/login");
     }
 
-    const webhookUrl = `https://my-leads.app/api/v1/leads/webhook/${userData.id}`;
+    const webhookUrl = `https://my-leads.app/api/v1/webhooks/leads/${userData.id}`;
+    const webhookApiKey = userData.webhook_api_key || "";
+    const metaPageId = userData.meta_page_id || "";
+    const instagramAccountId = userData.instagram_account_id || "";
     const isCampaigner = userData.role === "PARTNER" || userData.role === "ADMIN";
 
     return (
         <IntegrationsClient
             webhookUrl={webhookUrl}
+            webhookApiKey={webhookApiKey}
+            metaPageId={metaPageId}
+            instagramAccountId={instagramAccountId}
             isCampaigner={isCampaigner}
         />
     );
