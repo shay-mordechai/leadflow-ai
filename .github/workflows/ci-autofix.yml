@@ -58,7 +58,7 @@ jobs:
 
       - name: Checkout failed commit without persisting Git credentials
         if: steps.preflight.outputs.proceed == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 1
@@ -66,7 +66,7 @@ jobs:
 
       - name: Set up Python 3.13
         if: steps.preflight.outputs.proceed == 'true'
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.13"
           cache: "pip"
