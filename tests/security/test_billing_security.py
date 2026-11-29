@@ -172,6 +172,147 @@ def test_meshulam_webhook_idempotency(client, db_session, tenant_user):
     assert tx_count == 1
 
 
+def test_meshulam_webhook_auto_assigns_phone_number(client, db_session, tenant_user):
+    """Test that successful Meshulam webhook automatically assigns an available phone number if tenant has none."""
+    assert tenant_user.assigned_phone_number is None
+
+    api_key = "secret-key"
+    txn_id = "txn_phone_123"
+    data_str = f"{txn_id}1991"
+    valid_sig = hmac.new(api_key.encode(), data_str.encode(), hashlib.sha256).hexdigest()
+
+    with (
+        patch.object(meshulam.settings, "MESHULAM_API_KEY", api_key),
+        patch(
+            "src.routers.webhooks.meshulam.number_aggregator.find_cheapest_number",
+            return_value={"number": "+972501234567", "provider": "twilio", "price_monthly": 10.0},
+        ),
+        patch(
+            "src.routers.webhooks.meshulam.number_aggregator.provision_number",
+            return_value="PN_mock_sid",
+        ),
+    ):
+        response = client.post(
+            "/webhooks/meshulam/notify",
+            data={
+                "transactionId": txn_id,
+                "sum": "199",
+                "status": "1",
+                "customField1": str(tenant_user.id),
+                "signature": valid_sig,
+            },
+        )
+        assert response.status_code == 200
+
+    db_session.refresh(tenant_user)
+    assert tenant_user.plan_tier == PlanTier.PRO
+    assert tenant_user.subscription_status == SubscriptionStatus.ACTIVE
+    assert tenant_user.assigned_phone_number == "+972501234567"
+
+    audit = (
+        db_session.query(AuditLog)
+        .filter(AuditLog.user_id == str(tenant_user.id), AuditLog.action == "SUBSCRIPTION_PAID")
+        .first()
+    )
+    assert audit is not None
+    assert audit.details.get("assigned_number") == "+972501234567"
+
+
+def test_meshulam_webhook_provisioning_fallback_when_no_numbers(client, db_session, tenant_user):
+    """Test that payment succeeds and upgrades subscription even if no phone numbers are available for auto-provisioning."""
+    assert tenant_user.assigned_phone_number is None
+
+    api_key = "secret-key"
+    txn_id = "txn_nofail_456"
+    data_str = f"{txn_id}1991"
+    valid_sig = hmac.new(api_key.encode(), data_str.encode(), hashlib.sha256).hexdigest()
+
+    with (
+        patch.object(meshulam.settings, "MESHULAM_API_KEY", api_key),
+        patch(
+            "src.routers.webhooks.meshulam.number_aggregator.find_cheapest_number",
+            return_value=None,
+        ),
+    ):
+        response = client.post(
+            "/webhooks/meshulam/notify",
+            data={
+                "transactionId": txn_id,
+                "sum": "199",
+                "status": "1",
+                "customField1": str(tenant_user.id),
+                "signature": valid_sig,
+            },
+        )
+        assert response.status_code == 200
+
+    db_session.refresh(tenant_user)
+    assert tenant_user.plan_tier == PlanTier.PRO
+    assert tenant_user.subscription_status == SubscriptionStatus.ACTIVE
+    assert tenant_user.assigned_phone_number is None
+
+
+def test_grow_webhook_auto_assigns_phone_number(client, db_session, tenant_user):
+    """Test that Grow payment webhook automatically assigns phone number upon activation."""
+    assert tenant_user.assigned_phone_number is None
+
+    with (
+        patch(
+            "src.routers.billing.checkout.number_aggregator.find_cheapest_number",
+            return_value={"number": "+972507778888", "provider": "twilio", "price_monthly": 10.0},
+        ),
+        patch(
+            "src.routers.billing.checkout.number_aggregator.provision_number",
+            return_value="PN_grow_sid",
+        ),
+    ):
+        response = client.post(
+            "/api/v1/billing/webhook/grow",
+            data={
+                "status": "1",
+                "custom_field_1": str(tenant_user.id),
+                "transaction_id": "txn_grow_789",
+                "sum": "199",
+            },
+        )
+        assert response.status_code == 200
+
+    db_session.refresh(tenant_user)
+    assert tenant_user.plan_tier == PlanTier.PRO
+    assert tenant_user.subscription_status == SubscriptionStatus.ACTIVE
+    assert tenant_user.assigned_phone_number == "+972507778888"
+
+
+def test_zero_cost_coupon_auto_assigns_phone_number(client, db_session, tenant_user):
+    """Test that 100% discount coupon activation automatically assigns a phone number."""
+    assert tenant_user.assigned_phone_number is None
+
+    with (
+        patch(
+            "src.routers.billing.checkout.number_aggregator.find_cheapest_number",
+            return_value={"number": "+972509990000", "provider": "twilio", "price_monthly": 10.0},
+        ),
+        patch(
+            "src.routers.billing.checkout.number_aggregator.provision_number",
+            return_value="PN_coupon_sid",
+        ),
+    ):
+        response = client.post(
+            "/api/v1/billing/apply-coupon",
+            json={
+                "plan": "PRO",
+                "coupon_code": "FREE100",
+            },
+        )
+        assert response.status_code == 200
+        assert response.json()["assigned_phone_number"] == "+972509990000"
+
+    db_session.refresh(tenant_user)
+    assert tenant_user.plan_tier == PlanTier.PRO
+    assert tenant_user.subscription_status == SubscriptionStatus.ACTIVE
+    assert tenant_user.assigned_phone_number == "+972509990000"
+
+
 def test_onboarding_knowledge_ingestion_strictly_business_facts(client, db_session, tenant_user):
     """Test that onboarding knowledge ingestion strictly writes with category="business_facts" under tenant RLS context."""
     res = client.post(

@@ -18,7 +18,9 @@ from src.database.models import (
     User,
 )
 from src.database.session import get_db
+from src.security.pii import mask_phone
 from src.services.communication.email import email_service
+from src.services.providers.aggregator import number_aggregator
 
 router = APIRouter(tags=["Webhooks - Meshulam"])
 logger = logging.getLogger("MeshulamWebhook")
@@ -176,15 +178,55 @@ async def meshulam_payment_notify(request: Request, db: Session = Depends(get_db
             user.grace_period_ends_at = None
             db.flush()
 
+            # Automatic WhatsApp Number Assignment (Stage 3)
+            provisioning_details = {}
+            if not user.assigned_phone_number:
+                try:
+                    cheapest_option = number_aggregator.find_cheapest_number(country_code="IL")
+                    if cheapest_option:
+                        phone_number = cheapest_option["number"]
+                        provider_name = cheapest_option["provider"]
+                        purchased_sid = number_aggregator.provision_number(
+                            provider_name=provider_name,
+                            phone_number=phone_number,
+                            friendly_name=f"Tenant {user_display_name} Line",
+                        )
+                        if purchased_sid:
+                            user.assigned_phone_number = phone_number
+                            provisioning_details = {
+                                "assigned_number": phone_number,
+                                "provider": provider_name,
+                                "monthly_cost": cheapest_option.get("price_monthly"),
+                            }
+                            logger.info(
+                                f"✨ Auto-provisioned WhatsApp number {mask_phone(phone_number)} for user {user.email}"
+                            )
+                        else:
+                            logger.warning(
+                                f"⚠️ Auto-provisioning failed for user {user.email}: provider returned no SID"
+                            )
+                    else:
+                        logger.warning(
+                            f"⚠️ No available phone numbers found for auto-provisioning user {user.email}"
+                        )
+                except Exception as prov_err:
+                    logger.error(
+                        f"❌ Phone auto-provisioning error for user {user.email}: {prov_err}"
+                    )
+
             # Audit log entry
+            audit_details = {
+                "transaction_id": transaction_id,
+                "amount": amount,
+                "provider": "Meshulam",
+            }
+            if provisioning_details:
+                audit_details.update(provisioning_details)
+
             audit_log = AuditLog(
                 user_id=str(user.id),
                 action="SUBSCRIPTION_PAID",
-                details={
-                    "transaction_id": transaction_id,
-                    "amount": amount,
-                    "provider": "Meshulam",
-                },
+                details=audit_details,
             )
             db.add(audit_log)
             db.commit()

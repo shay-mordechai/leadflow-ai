@@ -11,7 +11,9 @@ from src.config import settings
 from src.database.models import AuditLog, PlanTier, SubscriptionStatus, User
 from src.database.session import get_db
 from src.security.dependencies import get_current_user
+from src.security.pii import mask_phone
 from src.services.billing.grow_service import grow_service
+from src.services.providers.aggregator import number_aggregator
 
 router = APIRouter(tags=["Billing - Checkout"])
 logger = logging.getLogger("BillingCheckout")
@@ -112,12 +114,51 @@ async def create_checkout_session(
         tier_enum = PlanTier.PRO if target_plan == "PRO" else PlanTier.STARTER
         db_user.plan_tier = tier_enum
         db_user.subscription_status = SubscriptionStatus.ACTIVE
+        db_user.grace_period_ends_at = None
         db.flush()
+
+        # Automatic WhatsApp Number Assignment (Stage 3)
+        user_display_name = getattr(db_user, "full_name", getattr(db_user, "name", "Customer"))
+        provisioning_details = {}
+        if not db_user.assigned_phone_number and tier_enum == PlanTier.PRO:
+            try:
+                cheapest_option = number_aggregator.find_cheapest_number(country_code="IL")
+                if cheapest_option:
+                    phone_number = cheapest_option["number"]
+                    provider_name = cheapest_option["provider"]
+                    purchased_sid = number_aggregator.provision_number(
+                        provider_name=provider_name,
+                        phone_number=phone_number,
+                        friendly_name=f"Tenant {user_display_name} Line",
+                    )
+                    if purchased_sid:
+                        db_user.assigned_phone_number = phone_number
+                        provisioning_details = {
+                            "assigned_number": phone_number,
+                            "provider": provider_name,
+                            "monthly_cost": cheapest_option.get("price_monthly"),
+                        }
+                        logger.info(
+                            f"✨ Auto-provisioned WhatsApp number {mask_phone(phone_number)} for user {db_user.email}"
+                        )
+            except Exception as prov_err:
+                logger.error(
+                    f"❌ Phone auto-provisioning error for user {db_user.email}: {prov_err}"
+                )
+
+        audit_details = {
+            "coupon_code": coupon_code,
+            "plan": tier_enum.value,
+            "final_price": 0.0,
+        }
+        if provisioning_details:
+            audit_details.update(provisioning_details)
+
         db.add(
             AuditLog(
                 user_id=str(db_user.id),
                 action="COUPON_ZERO_COST_ACTIVATION",
-                details={"coupon_code": coupon_code, "plan": tier_enum.value, "final_price": 0.0},
+                details=audit_details,
             )
         )
         db.commit()
@@ -128,6 +169,7 @@ async def create_checkout_session(
             "original_price": base_price,
             "final_price": 0.0,
             "plan": db_user.plan_tier.value,
+            "assigned_phone_number": db_user.assigned_phone_number,
             "message": "Coupon reduced cost to 0 ILS. Subscription activated immediately.",
         }
 
@@ -181,16 +223,50 @@ async def grow_payment_webhook(request: Request, db: Session = Depends(get_db)):
             if user:
                 user.plan_tier = PlanTier.PRO
                 user.subscription_status = SubscriptionStatus.ACTIVE
+                user.grace_period_ends_at = None
                 db.flush()
+
+                # Automatic WhatsApp Number Assignment (Stage 3)
+                user_display_name = getattr(user, "full_name", getattr(user, "name", "Customer"))
+                provisioning_details = {}
+                if not user.assigned_phone_number:
+                    try:
+                        cheapest_option = number_aggregator.find_cheapest_number(country_code="IL")
+                        if cheapest_option:
+                            phone_number = cheapest_option["number"]
+                            provider_name = cheapest_option["provider"]
+                            purchased_sid = number_aggregator.provision_number(
+                                provider_name=provider_name,
+                                phone_number=phone_number,
+                                friendly_name=f"Tenant {user_display_name} Line",
+                            )
+                            if purchased_sid:
+                                user.assigned_phone_number = phone_number
+                                provisioning_details = {
+                                    "assigned_number": phone_number,
+                                    "provider": provider_name,
+                                    "monthly_cost": cheapest_option.get("price_monthly"),
+                                }
+                                logger.info(
+                                    f"✨ Auto-provisioned WhatsApp number {mask_phone(phone_number)} for user {user.email}"
+                                )
+                    except Exception as prov_err:
+                        logger.error(
+                            f"❌ Phone auto-provisioning error for user {user.email}: {prov_err}"
+                        )
+
+                audit_details = {
+                    "transaction_id": transaction_id,
+                    "amount": amount,
+                    "provider": "Grow/Meshulam",
+                }
+                if provisioning_details:
+                    audit_details.update(provisioning_details)
 
                 new_log = AuditLog(
                     user_id=str(user.id),
                     action="SUBSCRIPTION_PAID",
-                    details={
-                        "transaction_id": transaction_id,
-                        "amount": amount,
-                        "provider": "Grow/Meshulam",
-                    },
+                    details=audit_details,
                 )
                 db.add(new_log)
                 db.commit()
@@ -300,6 +376,27 @@ async def redeem_coupon(
         db_user.subscription_status = SubscriptionStatus.ACTIVE
         db.flush()
 
+        # Automatic WhatsApp Number Assignment (Stage 3)
+        user_display_name = getattr(db_user, "full_name", getattr(db_user, "name", "Customer"))
+        if not db_user.assigned_phone_number and target_enum == PlanTier.PRO:
+            try:
+                cheapest_option = number_aggregator.find_cheapest_number(country_code="IL")
+                if cheapest_option:
+                    phone_number = cheapest_option["number"]
+                    provider_name = cheapest_option["provider"]
+                    purchased_sid = number_aggregator.provision_number(
+                        provider_name=provider_name,
+                        phone_number=phone_number,
+                        friendly_name=f"Tenant {user_display_name} Line",
+                    )
+                    if purchased_sid:
+                        db_user.assigned_phone_number = phone_number
+                        logger.info(
+                            f"Auto-provisioned WhatsApp number {mask_phone(phone_number)} for user {db_user.id}"
+                        )
+            except Exception as prov_err:
+                logger.error(f"Phone auto-provisioning error for user {db_user.id}: {prov_err}")
+
         new_log = AuditLog(
             user_id=str(db_user.id),
             action="COUPON_REDEEMED",
@@ -321,6 +418,7 @@ async def redeem_coupon(
         return {
             "status": "success",
             "activated": True,
+            "assigned_phone_number": db_user.assigned_phone_number,
             "message": f"Coupon applied! Cost reduced to 0 ILS. You are now a {target_enum.value} member.",
             "plan": db_user.plan_tier.value,
             "discount_percent": discount_pct,
