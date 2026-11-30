@@ -18,12 +18,17 @@ const heebo = Heebo({
 // Global SEO Metadata - Enhanced for Social Sharing (OpenGraph/Twitter)
 export const metadata: Metadata = {
   metadataBase: new URL('https://my-leads.app'),
-  title: "MyLeads AI | סוכן מכירות וירטואלי לעסקים",
-  description: "אוטומציית AI לעסקים נותני שירות - הבוט שעונה ללידים שלך ב-5 שניות וסוגר עסקאות 24/7.",
-  keywords: ["AI", "מכירות", "בוט וואטסאפ", "אוטומציה לעסקים", "CRM", "לידים"],
+  alternates: {
+    canonical: 'https://my-leads.app',
+  },
+  title: "MyLeads AI | מענה עסקי אוטומטי ללידים בוואטסאפ",
+  description:
+    "קליטת לידים אוטומטית מפייסבוק, אינסטגרם ודפי נחיתה ומענה עסקי טבעי בוואטסאפ תוך שניות — עם מספר עסקי נפרד, מאגר ידע אישי ושליטה מלאה.",
+  keywords: ["AI", "מכירות", "וואטסאפ עסקי", "אוטומציה לעסקים", "ניהול לידים", "MyLeads AI"],
   openGraph: {
-    title: "MyLeads AI | סוכן מכירות וירטואלי",
-    description: "סוגרים עסקאות בזמן שאתה ישן. אוטומציית AI לעסקים.",
+    title: "MyLeads AI | מענה עסקי אוטומטי ללידים בוואטסאפ",
+    description:
+      "קליטת לידים אוטומטית מפייסבוק, אינסטגרם ודפי נחיתה ומענה עסקי טבעי בוואטסאפ תוך שניות — עם מספר עסקי נפרד, מאגר ידע אישי ושליטה מלאה.",
     url: 'https://my-leads.app',
     siteName: 'MyLeads AI',
     locale: 'he_IL',
@@ -33,14 +38,15 @@ export const metadata: Metadata = {
         url: '/og-image.png',
         width: 1200,
         height: 630,
-        alt: 'LeadFlow AI — Multi-Tenant WhatsApp AI Architecture',
+        alt: 'MyLeads AI — מענה עסקי אוטומטי ללידים בוואטסאפ',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: "MyLeads AI | סוכן מכירות וירטואלי",
-    description: "סוגרים עסקאות בזמן שאתה ישן. אוטומציית AI לעסקים.",
+    title: "MyLeads AI | מענה עסקי אוטומטי ללידים בוואטסאפ",
+    description:
+      "קליטת לידים אוטומטית מפייסבוק, אינסטגרם ודפי נחיתה ומענה עסקי טבעי בוואטסאפ תוך שניות — עם מספר עסקי נפרד, מאגר ידע אישי ושליטה מלאה.",
     images: ['/og-image.png'],
   },
 };
