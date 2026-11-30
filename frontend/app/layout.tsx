@@ -28,11 +28,20 @@ export const metadata: Metadata = {
     siteName: 'MyLeads AI',
     locale: 'he_IL',
     type: 'website',
+    images: [
+      {
+        url: '/og-image.png',
+        width: 1200,
+        height: 630,
+        alt: 'LeadFlow AI — Multi-Tenant WhatsApp AI Architecture',
+      },
+    ],
   },
   twitter: {
     card: 'summary_large_image',
     title: "MyLeads AI | סוכן מכירות וירטואלי",
     description: "סוגרים עסקאות בזמן שאתה ישן. אוטומציית AI לעסקים.",
+    images: ['/og-image.png'],
   },
 };
 
