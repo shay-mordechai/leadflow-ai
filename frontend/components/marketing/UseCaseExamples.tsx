@@ -1,76 +1,80 @@
 // frontend/components/marketing/UseCaseExamples.tsx
+import { CheckCheck } from 'lucide-react';
+
+const EXAMPLES = [
+  {
+    industry: 'סטודיו יוגה ופילאטיס',
+    customerLabel: 'לקוחה',
+    customerMessage: 'היי, אפשר לבטל את האימון של מחר בבוקר ולהעביר ליום חמישי?',
+    botReply:
+      'היי, בשמחה. לפי נהלי הסטודיו ביטול לאימון בוקר פתוח עד 23:00, כך שאין בעיה. לשריין לך את השיעור של חמישי ב־08:30?',
+    time: '19:42',
+  },
+  {
+    industry: 'תיווך ונדל״ן',
+    customerLabel: 'מתעניין',
+    customerMessage: 'ראיתי את המודעה על הדירה ברוטשילד, עדיין רלוונטית?',
+    botReply:
+      'שלום דני, הנכס אכן זמין. מדובר בדירת 4 חדרים במחיר מבוקש של 4.2M ₪. האם זה בטווח התקציב שלך כדי שנתאם ביקור?',
+    time: '11:08',
+  },
+  {
+    industry: 'שירותי בית ותחזוקה',
+    customerLabel: 'לקוח',
+    customerMessage: 'יש לי נזילה מתחת לכיור במטבח, יש זמינות היום?',
+    botReply:
+      'היי, ראיתי את הפנייה. תוכל לשלוח כאן תמונה קצרה של האזור ואת כתובתך? כך נוכל להעריך את התיקון ולתאם הגעה כבר היום.',
+    time: '14:25',
+  },
+];
+
 export default function UseCaseExamples() {
-    return (
-        <section className="py-24 relative overflow-hidden bg-slate-900">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[400px] bg-blue-600/10 rounded-full blur-[120px] pointer-events-none"></div>
-
-        <div className="container mx-auto px-4 relative z-10">
-        <div className="text-center mb-16">
-        <h2 className="text-3xl md:text-5xl font-bold text-white mb-4">
-        מדבר בשפה <span className="text-transparent bg-clip-text bg-gradient-to-r from-pink-500 to-orange-400">של העסק שלך</span>
-        </h2>
-        <p className="text-slate-400 text-lg max-w-2xl mx-auto">
-        הבוט שלנו יודע ששיחה עם מתאמנת יוגה לא נשמעת כמו שיחה עם קונה דירה.
-        <br className="hidden md:block" />
-        בהרשמה אתם בוחרים את המקצוע, וה-AI מתאים את הטון, האימוג'ים והנהלים אוטומטית.
-        </p>
+  return (
+    <section dir="rtl" className="py-20 md:py-24 bg-[#050B14] text-slate-100">
+      <div className="max-w-6xl mx-auto px-6">
+        <div className="max-w-2xl mb-14">
+          <p className="text-sm font-semibold text-cyan-400 mb-2">דוגמאות מהשטח</p>
+          <h2 className="text-3xl md:text-4xl font-black text-white tracking-tight mb-4">
+            מדבר בטון ובנהלים של העסק שלך.
+          </h2>
+          <p className="text-slate-400 text-lg leading-relaxed">
+            שיחה עם מתאמנת בסטודיו לא נשמעת כמו פנייה למשרד תיווך. המערכת מאמצת את
+            הסגנון, המחירון והנהלים שהגדרת בהקמה.
+          </p>
         </div>
 
-        <div className="grid md:grid-cols-3 gap-6 max-w-6xl mx-auto">
-        {/* Yoga Case */}
-        <div className="group relative bg-slate-800 border border-slate-700 rounded-2xl p-6 hover:border-pink-500 transition-all duration-300 hover:-translate-y-1">
-        <div className="absolute -top-4 right-6 bg-pink-500 text-white text-xs font-bold px-3 py-1 rounded-full shadow-lg">יוגה ופילאטיס 🧘‍♀️</div>
-        <div className="space-y-4 pt-2">
-        <div className="bg-slate-700/50 p-3 rounded-2xl rounded-tr-none text-right mr-auto max-w-[85%]">
-        <p className="text-xs text-slate-400 mb-1">לקוחה:</p>
-        <p className="text-slate-200 text-sm">היי, אפשר לבטל את האימון של מחר בבוקר?</p>
-        </div>
-        <div className="bg-pink-500/10 border border-pink-500/30 p-3 rounded-2xl rounded-tl-none text-right ml-auto max-w-[90%]">
-        <p className="text-xs text-pink-400 mb-1">הבוט שלך:</p>
-        <p className="text-slate-200 text-sm">
-        היי אהובה! בטח, חבל שלא נראה אותך 💪<br />
-        מזכירה שביטול לבוקר אפשרי עד 23:00. נתראה בשבוע הבא? ✨
-        </p>
-        </div>
-        </div>
-        </div>
+        <div className="grid md:grid-cols-3 gap-6">
+          {EXAMPLES.map((item) => (
+            <div
+              key={item.industry}
+              className="rounded-2xl bg-[#0B1322] border border-white/[0.08] overflow-hidden flex flex-col"
+            >
+              <div className="px-5 py-3.5 bg-[#0E182B] border-b border-white/[0.07] flex items-center justify-between">
+                <span className="text-sm font-bold text-white">{item.industry}</span>
+                <span className="text-[11px] font-medium text-emerald-400">מענה אוטומטי</span>
+              </div>
 
-        {/* Real Estate Case */}
-        <div className="group relative bg-slate-800 border border-slate-700 rounded-2xl p-6 hover:border-blue-500 transition-all duration-300 hover:-translate-y-1">
-        <div className="absolute -top-4 right-6 bg-blue-600 text-white text-xs font-bold px-3 py-1 rounded-full shadow-lg">נדל"ן 🏠</div>
-        <div className="space-y-4 pt-2">
-        <div className="bg-slate-700/50 p-3 rounded-2xl rounded-tr-none text-right mr-auto max-w-[85%]">
-        <p className="text-xs text-slate-400 mb-1">לקוח:</p>
-        <p className="text-slate-200 text-sm">ראיתי את הדירה ברוטשילד, רלוונטי?</p>
-        </div>
-        <div className="bg-blue-600/10 border border-blue-500/30 p-3 rounded-2xl rounded-tl-none text-right ml-auto max-w-[90%]">
-        <p className="text-xs text-blue-400 mb-1">הבוט שלך:</p>
-        <p className="text-slate-200 text-sm">
-        שלום דני, הנכס ברוטשילד אכן רלוונטי. הדירה היא 4 חדרים, מחיר מבוקש 4.2M. האם זה בתקציב שלך לתיאום סיור? 🤝
-        </p>
-        </div>
-        </div>
-        </div>
+              <div className="p-5 space-y-3.5 text-sm flex-1 flex flex-col justify-between bg-[#08101E]">
+                <div className="space-y-3.5">
+                  <div className="bg-[#131F35] border border-white/[0.07] rounded-2xl rounded-tr-sm p-3.5 max-w-[90%] ml-auto">
+                    <p className="text-[11px] text-slate-400 mb-1">{item.customerLabel}</p>
+                    <p className="text-slate-200 leading-relaxed">{item.customerMessage}</p>
+                  </div>
 
-        {/* Handyman Case */}
-        <div className="group relative bg-slate-800 border border-slate-700 rounded-2xl p-6 hover:border-orange-500 transition-all duration-300 hover:-translate-y-1">
-        <div className="absolute -top-4 right-6 bg-orange-500 text-white text-xs font-bold px-3 py-1 rounded-full shadow-lg">שירותי בית 🔧</div>
-        <div className="space-y-4 pt-2">
-        <div className="bg-slate-700/50 p-3 rounded-2xl rounded-tr-none text-right mr-auto max-w-[85%]">
-        <p className="text-xs text-slate-400 mb-1">לקוח:</p>
-        <p className="text-slate-200 text-sm">יש לי נזילה דחופה באמבטיה!!</p>
+                  <div className="bg-emerald-500/12 border border-emerald-400/20 rounded-2xl rounded-tl-sm p-3.5 max-w-[94%] mr-auto">
+                    <p className="text-[11px] text-emerald-300 mb-1">הסוכן העסקי</p>
+                    <p className="text-slate-100 leading-relaxed">{item.botReply}</p>
+                    <div className="mt-1.5 flex items-center justify-end gap-1 text-[11px] text-emerald-300/80">
+                      <span>{item.time}</span>
+                      <CheckCheck className="w-3.5 h-3.5 text-cyan-400" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
-        <div className="bg-orange-500/10 border border-orange-500/30 p-3 rounded-2xl rounded-tl-none text-right ml-auto max-w-[90%]">
-        <p className="text-xs text-orange-400 mb-1">הבוט שלך:</p>
-        <p className="text-slate-200 text-sm">
-        היי, ראיתי את ההודעה. תוכל לשלוח לי תמונה של הנזילה בוואטסאפ? אני מסיים עבודה וחוזר אליך עם הצעת מחיר. 🛠️
-        </p>
-        </div>
-        </div>
-        </div>
-
-        </div>
-        </div>
-        </section>
-    );
+      </div>
+    </section>
+  );
 }
