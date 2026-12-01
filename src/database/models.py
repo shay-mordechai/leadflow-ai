@@ -607,12 +607,14 @@ class LLMUsageLog(Base):
     model = Column(String, index=True, nullable=False)
     complexity = Column(String, nullable=True)
 
-    prompt_tokens = Column(Integer, default=0, nullable=False)
-    completion_tokens = Column(Integer, default=0, nullable=False)
-    total_tokens = Column(Integer, default=0, nullable=False)
-    estimated_cost_usd = Column(Float, default=0.0, nullable=False)
-    latency_ms = Column(Float, default=0.0, nullable=False)
+    prompt_tokens = Column(Integer, default=0, server_default="0", nullable=False)
+    completion_tokens = Column(Integer, default=0, server_default="0", nullable=False)
+    total_tokens = Column(Integer, default=0, server_default="0", nullable=False)
+    estimated_cost_usd = Column(Float, default=0.0, server_default="0", nullable=False)
+    latency_ms = Column(Float, default=0.0, server_default="0", nullable=False)
 
-    cache_hit = Column(Boolean, default=False, nullable=False)
-    source_action = Column(String, default="whatsapp_agent", nullable=False)
+    cache_hit = Column(Boolean, default=False, server_default="false", nullable=False)
+    source_action = Column(
+        String, default="whatsapp_agent", server_default="whatsapp_agent", nullable=False
+    )
     created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
