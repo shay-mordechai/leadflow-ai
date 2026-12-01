@@ -1,0 +1,33 @@
+# Version control & CI
+.git
+.gitignore
+.github
+
+# Local Python environments & caches
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Frontend & non-backend assets
+frontend/
+node_modules/
+tests/
+docs/
+
+# Secrets & local environment files (never bake into images)
+.env
+.env.*
+*.pem
+*.key
+
+# Temporary & runtime files
+storage/
+data/
+models/
+*.log
+*.sqlite
+*.db

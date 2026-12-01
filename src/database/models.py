@@ -8,6 +8,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     Enum,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -61,6 +62,8 @@ class LeadStatus(str, enum.Enum):
     NEW = "NEW"
     IN_PROGRESS = "IN_PROGRESS"
     QUALIFIED = "QUALIFIED"
+    CONTACTED_PHONE = "CONTACTED_PHONE"
+    CLOSED_WON = "CLOSED_WON"
     LOST = "LOST"
 
 
@@ -589,3 +592,27 @@ class ContentSuggestion(Base):
 
     user = relationship("User")
     ingested_document = relationship("KnowledgeDocument")
+
+
+class LLMUsageLog(Base):
+    """
+    Per-request FinOps telemetry for Gemini token consumption and estimated cost per tenant.
+    """
+
+    __tablename__ = "llm_usage_logs"
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    user_id = Column(String, index=True, nullable=False)
+    lead_id = Column(String, index=True, nullable=True)
+    model = Column(String, index=True, nullable=False)
+    complexity = Column(String, nullable=True)
+
+    prompt_tokens = Column(Integer, default=0, nullable=False)
+    completion_tokens = Column(Integer, default=0, nullable=False)
+    total_tokens = Column(Integer, default=0, nullable=False)
+    estimated_cost_usd = Column(Float, default=0.0, nullable=False)
+    latency_ms = Column(Float, default=0.0, nullable=False)
+
+    cache_hit = Column(Boolean, default=False, nullable=False)
+    source_action = Column(String, default="whatsapp_agent", nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)

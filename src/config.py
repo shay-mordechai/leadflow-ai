@@ -308,6 +308,8 @@ class Settings(BaseSettings):
     MAIL_SERVER: str = "smtp-relay.brevo.com"
     ADMIN_EMAIL: str = ""
     ALERT_WEBHOOK_URL: str = ""
+    ALERT_WEBHOOK_SECRET: str = ""
+    DEFAULT_MONTHLY_TOKEN_QUOTA: int = 500_000
 
     # --- Billing (Meshulam / Grow) ---
     MESHULAM_USER_ID: str = "MOCK_USER"

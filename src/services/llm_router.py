@@ -59,10 +59,16 @@ class GeminiTieredRouter:
             current_usage = await self.redis.incrby(key, estimated_tokens)
             if current_usage > max_monthly_tokens:
                 await self.redis.decrby(key, estimated_tokens)
+                self._emit_quota_exceeded(
+                    tenant_id, current_usage - estimated_tokens, max_monthly_tokens
+                )
                 raise TenantBudgetExceededError(f"Tenant {tenant_id} exceeded monthly token quota.")
         else:
             current_usage = self._local_usage.get(key, 0) + estimated_tokens
             if current_usage > max_monthly_tokens:
+                self._emit_quota_exceeded(
+                    tenant_id, self._local_usage.get(key, 0), max_monthly_tokens
+                )
                 raise TenantBudgetExceededError(f"Tenant {tenant_id} exceeded monthly token quota.")
             self._local_usage[key] = current_usage
 
@@ -112,12 +118,14 @@ class GeminiTieredRouter:
                     "complexity": complexity.value,
                 },
             )
-            return await run_in_threadpool(
+            response = await run_in_threadpool(
                 self.gemini.models.generate_content,
                 model=primary_model,
                 contents=contents,
                 config=config,
             )
+            await self._reconcile_actual_tokens(tenant_id, estimated_tokens, response)
+            return response
         except Exception as primary_err:
             logger.warning(
                 f"Primary model {primary_model} failed ({primary_err}). Failing over to {fallback_model}."
@@ -146,3 +154,53 @@ class GeminiTieredRouter:
         else:
             current = self._local_usage.get(key, 0)
             self._local_usage[key] = max(0, current - estimated_tokens)
+
+    def _emit_quota_exceeded(
+        self, tenant_id: str, current_usage: int, max_monthly_tokens: int
+    ) -> None:
+        """Emit a high-priority FinOps alert when a tenant hits their monthly token cap."""
+        try:
+            from src.services.telemetry import emit_event
+
+            emit_event(
+                actor_id=str(tenant_id),
+                tenant_id=str(tenant_id),
+                action="llm.quota_exceeded",
+                severity="HIGH",
+                details={
+                    "current_usage": current_usage,
+                    "max_monthly_tokens": max_monthly_tokens,
+                },
+                forward_webhook=True,
+            )
+        except Exception as exc:
+            logger.debug("Quota exceeded telemetry skipped: %s", exc)
+
+    async def _reconcile_actual_tokens(
+        self, tenant_id: str, estimated_tokens: int, response: Any
+    ) -> None:
+        """Adjust reserved token counter using actual usage_metadata returned by Gemini."""
+        usage_meta = getattr(response, "usage_metadata", None)
+        if not usage_meta:
+            return
+        actual_total = getattr(usage_meta, "total_token_count", 0) or 0
+        if actual_total <= 0:
+            p_tok = getattr(usage_meta, "prompt_token_count", 0) or 0
+            c_tok = getattr(usage_meta, "candidates_token_count", 0) or 0
+            actual_total = p_tok + c_tok
+        if actual_total <= 0:
+            return
+
+        delta = int(actual_total) - int(estimated_tokens)
+        key = f"tenant:{tenant_id}:monthly_tokens"
+        if self.redis is not None:
+            try:
+                if delta > 0:
+                    await self.redis.incrby(key, delta)
+                elif delta < 0:
+                    await self.redis.decrby(key, abs(delta))
+            except Exception as exc:
+                logger.debug("Failed to reconcile actual tokens in Redis: %s", exc)
+        else:
+            current = self._local_usage.get(key, 0)
+            self._local_usage[key] = max(0, current + delta)

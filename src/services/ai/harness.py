@@ -254,6 +254,28 @@ class AgentHarness:
                 context_compacted=context_compacted,
             )
 
+            try:
+                from src.services.telemetry import record_llm_usage
+
+                await record_llm_usage(
+                    tenant_id=str(tenant_id),
+                    model=primary_model,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    total_tokens=total_tokens,
+                    estimated_cost_usd=round(est_cost, 7),
+                    latency_ms=round(latency_ms, 2),
+                    complexity=complexity.value
+                    if hasattr(complexity, "value")
+                    else str(complexity),
+                    cache_hit=False,
+                    source_action="whatsapp_agent",
+                    redis_client=self.router.redis,
+                    db=db,
+                )
+            except Exception as telemetry_err:
+                logger.debug(f"Non-blocking LLM telemetry error: {telemetry_err}")
+
             parsed_data: dict[str, Any] = {}
             json_failed = False
             try:

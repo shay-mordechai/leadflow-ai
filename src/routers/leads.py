@@ -178,6 +178,59 @@ async def toggle_bot_status(
     }
 
 
+class LeadStatusUpdateRequest(BaseModel):
+    """Schema for updating a lead's funnel stage (including phone call and closed deal)."""
+
+    status: LeadStatus
+
+
+@router.patch("/{lead_id}/status")
+@limiter.limit("60/minute")
+async def update_lead_funnel_status(
+    request: Request,
+    lead_id: UUID,
+    data: LeadStatusUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Update the conversion funnel stage of a tenant's lead (e.g., CONTACTED_PHONE, CLOSED_WON)
+    and record an audit trail entry.
+    """
+    from src.services.telemetry import emit_event
+
+    lead = db.query(Lead).filter(Lead.id == lead_id, Lead.user_id == current_user.id).first()
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    previous_status = lead.status.value if hasattr(lead.status, "value") else str(lead.status)
+    lead.status = data.status
+    db.commit()
+
+    client_ip = request.client.host if request.client else None
+    emit_event(
+        actor_id=str(current_user.id),
+        tenant_id=str(current_user.id),
+        action="lead.status_updated",
+        severity="INFO",
+        ip_address=client_ip,
+        details={
+            "lead_id": str(lead.id),
+            "previous_status": previous_status,
+            "new_status": data.status.value,
+            "actor_email": current_user.email,
+        },
+        db=db,
+    )
+    db.commit()
+
+    return {
+        "success": True,
+        "lead_id": str(lead.id),
+        "status": data.status.value,
+    }
+
+
 @router.post("/{lead_id}/send-message")
 @limiter.limit("30/minute")
 async def send_manual_message(
@@ -223,32 +276,6 @@ async def send_manual_message(
 
 
 # --- OTHER ENDPOINTS (Feedback & Webhooks) ---
-
-
-@router.post("/{lead_id}/feedback")
-@limiter.limit("20/minute")
-async def submit_lead_feedback(
-    request: Request,
-    lead_id: str,
-    rating: int = Query(..., description="1 for Like, -1 for Dislike"),
-    note: str | None = Query(None, description="Optional text feedback"),
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    lead = db.query(Lead).filter(Lead.id == lead_id, Lead.user_id == current_user.id).first()
-    if not lead:
-        raise HTTPException(status_code=404, detail="Lead not found")
-    if rating not in [1, -1, 0]:
-        raise HTTPException(status_code=400, detail="Invalid rating value. Must be 1 or -1.")
-
-    lead.ai_rating = rating
-    if note:
-        lead.ai_feedback_note = note
-    db.commit()
-    logger.info(
-        f"🧠 AI Feedback recorded for Lead {lead_id} by User {current_user.email}: Rating {rating}"
-    )
-    return {"status": "success", "message": "Feedback recorded. The AI is learning!"}
 
 
 async def _send_welcome_whatsapp_background(lead_id: UUID, phone: str, name: str, user_id: UUID):
