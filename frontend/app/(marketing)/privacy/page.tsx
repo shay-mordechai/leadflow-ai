@@ -1,54 +1,149 @@
-// app/privacy/page.tsx
+// frontend/app/(marketing)/privacy/page.tsx
 import { Metadata } from "next";
 
-// Server-side Metadata for SEO
 export const metadata: Metadata = {
-    title: "מדיניות פרטיות - MyLeads AI",
-    description: "קראו כיצד אנו שומרים על המידע שלכם, מקליטים שיחות ומאבטחים את הנתונים בענן.",
+  title: "מדיניות פרטיות | MyLeads AI",
+  description:
+    "מדיניות הפרטיות של MyLeads AI — פירוט איסוף המידע, אבטחת הנתונים, ספקי המשנה וזכויות המשתמשים.",
 };
 
 export default function PrivacyPage() {
-    return (
-        <div className="container mx-auto px-4 py-16 max-w-4xl text-gray-800 dark:text-gray-200" dir="rtl">
-            <h1 className="text-4xl font-bold mb-6 text-blue-600 dark:text-blue-400">מדיניות פרטיות</h1>
-            <p className="text-sm text-gray-500 mb-8 border-b pb-4 dark:border-gray-700">עודכן לאחרונה: פברואר 2026</p>
+  return (
+    <div
+      className="max-w-4xl mx-auto px-6 py-16 text-slate-200 leading-relaxed"
+      dir="rtl"
+    >
+      <h1 className="text-3xl md:text-4xl font-bold mb-3 text-white">
+        מדיניות פרטיות
+      </h1>
+      <p className="text-sm text-slate-400 mb-10 border-b border-white/10 pb-4">
+        עודכן לאחרונה: דצמבר 2026
+      </p>
 
-            <div className="space-y-8 leading-relaxed">
-                <section>
-                    <h2 className="text-2xl font-semibold mb-3">1. איסוף מידע</h2>
-                    <p className="text-gray-600 dark:text-gray-300">
-                        אנו אוספים מידע שאתם מספקים לנו באופן ישיר בעת ההרשמה למערכת, לרבות שם מלא, כתובת אימייל, פרטי העסק והגדרות אישיות. כמו כן, אנו אוספים מידע המגיע ממערכות צד שלישי (כגון פייסבוק או דפי נחיתה) במסגרת ניהול הלידים עבורכם.
-                    </p>
-                </section>
+      <div className="space-y-8 text-slate-300">
+        <section>
+          <h2 className="text-xl font-semibold mb-3 text-emerald-400">
+            1. כללי וזהות מפעיל המערכת
+          </h2>
+          <p>
+            מדיניות פרטיות זו מפרטת כיצד פלטפורמת{" "}
+            <strong className="text-white">MyLeads AI</strong> (המופעלת בכתובת{" "}
+            <span dir="ltr">my-leads.app</span> על ידי שי מרדכי) אוספת, מעבדת
+            ושומרת מידע אישי במסגרת מתן שירותי קליטת לידים ומענה עסקי אוטומטי
+            בוואטסאפ. השימוש במערכת כפוף להסכמתך למדיניות זו ולתנאי השימוש.
+          </p>
+        </section>
 
-                <section>
-                    <h2 className="text-2xl font-semibold mb-3">2. הקלטות ותמלול שיחות הלידים</h2>
-                    <p className="text-gray-600 dark:text-gray-300">
-                        כחלק מליבת השירות שלנו, המזכירה הווירטואלית מקליטה ומתמללת את השיחות עם הלקוחות הפוטנציאליים שלכם. הקלטות אלו נועדו אך ורק כדי לאפשר לכם בקרת איכות ולצורך אימון המודלים שלכם. הגישה להקלטות ולתמלולים מאובטחת ופתוחה אך ורק לכם דרך הדשבורד האישי.
-                    </p>
-                </section>
+        <section>
+          <h2 className="text-xl font-semibold mb-3 text-emerald-400">
+            2. סוגי המידע הנאספים
+          </h2>
+          <ul className="list-disc pr-6 space-y-2">
+            <li>
+              <strong className="text-white">מידע של בעלי עסקים (לקוחות המערכת):</strong>{" "}
+              שם מלא, כתובת דוא&quot;ל, פרטי העסק, מאגר הידע וההנחיות המוזנים
+              למערכת, ונתוני עסקאות מנוי (ללא שמירת פרטי כרטיס אשראי מלאים
+              בשרתי המערכת).
+            </li>
+            <li>
+              <strong className="text-white">מידע של לידים (לקוחות קצה):</strong>{" "}
+              שם, מספר טלפון, מקור ההגעה (כגון פייסבוק, אינסטגרם או דף נחיתה)
+              ותוכן ההתכתבות בוואטסאפ. מידע זה מעובד עבור בעל העסק ובהתאם
+              להגדרותיו.
+            </li>
+            <li>
+              <strong className="text-white">נתונים טכניים ואבטחה:</strong>{" "}
+              כתובת IP, סוג דפדפן ויומני פעילות (Audit Logs) הנדרשים לצורך
+              אבטחת מידע, מניעת הונאות ותפעול תקין.
+            </li>
+          </ul>
+        </section>
 
-                <section>
-                    <h2 className="text-2xl font-semibold mb-3">3. אחסון ואבטחת נתונים (AWS)</h2>
-                    <p className="text-gray-600 dark:text-gray-300">
-                        אנו לוקחים את אבטחת המידע שלכם ברצינות רבה. כלל הנתונים, הלידים וההקלטות שלכם מאוחסנים באופן מוצפן ומאובטח על גבי השרתים של Amazon Web Services (AWS). אנו מיישמים אמצעי אבטחה טכנולוגיים וארגוניים מתקדמים כדי להגן על המידע מפני גישה בלתי מורשית.
-                    </p>
-                </section>
+        <section>
+          <h2 className="text-xl font-semibold mb-3 text-emerald-400">
+            3. מטרות עיבוד המידע
+          </h2>
+          <p>
+            המידע משמש אך ורק לצורך הפעלת השירות עבור בעל העסק: קליטת לידים,
+            הפקת מענה עסקי אוטומטי בוואטסאפ, סינון ותיעוד פניות, הפקת נתוני
+            ביצועים, חיוב מנויים, תמיכה טכנית ושמירה על אבטחת המערכת.
+          </p>
+        </section>
 
-                <section>
-                    <h2 className="text-2xl font-semibold mb-3">4. שיתוף צד שלישי</h2>
-                    <p className="text-gray-600 dark:text-gray-300">
-                        על מנת לספק את השירות, אנו נעזרים בשירותים של ספקים חיצוניים מובילים, כגון ספקי תקשורת לוואטסאפ (כדוגמת Twilio/Meta) ומנועי בינה מלאכותית (כגון מודלי השפה של OpenAI / Google). אנו <strong>לעולם איננו מוכרים</strong> את פרטי הלקוחות שלכם למפרסמים או לצדדים שלישיים אחרים.
-                    </p>
-                </section>
-                
-                <section>
-                    <h2 className="text-2xl font-semibold mb-3">5. זכויותיכם</h2>
-                    <p className="text-gray-600 dark:text-gray-300">
-                        על פי חוק הגנת הפרטיות, הינכם זכאים לעיין במידע השמור עליכם במאגרינו, ולבקש את תיקונו או מחיקתו (בכפוף למגבלות חוקיות). פנייה בנושא ניתן לעשות ישירות דרך שירות הלקוחות שלנו.
-                    </p>
-                </section>
-            </div>
-        </div>
-    );
+        <section>
+          <h2 className="text-xl font-semibold mb-3 text-emerald-400">
+            4. ספקי משנה והעברת מידע מחוץ לישראל
+          </h2>
+          <p className="mb-3">
+            אנו <strong className="text-white">לעולם איננו מוכרים או משכירים</strong>{" "}
+            מידע אישי למפרסמים או לצדדים שלישיים. לצורך אספקת השירות, המערכת
+            נעזרת בספקי תשתית וענן מאובטחים (שחלקם פועלים מחוץ לישראל):
+          </p>
+          <ul className="list-disc pr-6 space-y-2">
+            <li>
+              <strong className="text-white">תשתית ענן ואבטחת תעבורה:</strong>{" "}
+              Hetzner (שרתים באיחוד האירופי) ו־Cloudflare (הגנת רשת ו־CDN).
+            </li>
+            <li>
+              <strong className="text-white">עיבוד שפה טבעית (AI):</strong>{" "}
+              Google Gemini API לצורך ניסוח מענה בזמן אמת (המידע מועבר דרך API
+              עסקי ואינו משמש לאימון מודלים ציבוריים).
+            </li>
+            <li>
+              <strong className="text-white">ממשק הודעות ולידים:</strong>{" "}
+              Meta / WhatsApp Cloud API.
+            </li>
+            <li>
+              <strong className="text-white">סליקת תשלומים:</strong>{" "}
+              Meshulam (Grow).
+            </li>
+          </ul>
+        </section>
+
+        <section>
+          <h2 className="text-xl font-semibold mb-3 text-emerald-400">
+            5. אבטחת מידע ושמירת נתונים
+          </h2>
+          <p>
+            המערכת מיישמת בקרות אבטחה מתקדמות, לרבות הפרדת נתונים קשיחה ברמת
+            מסד הנתונים בין עסקים (Row-Level Security), הצפנת תקשורת (TLS),
+            הצפנת מפתחות אינטגרציה, סינון מידע רגיש יוצא (DLP) ובקרות גישה
+            מחמירות. המידע נשמר כל עוד החשבון פעיל או כנדרש על פי דין, ויימחק
+            לפי דרישת בעל העסק או נושא המידע.
+          </p>
+        </section>
+
+        <section>
+          <h2 className="text-xl font-semibold mb-3 text-emerald-400">
+            6. עוגיות (Cookies)
+          </h2>
+          <p>
+            האתר עושה שימוש בעוגיות חיוניות בלבד הנדרשות לצורך ניהול התחברות
+            מאובטחת לחשבון (<span dir="ltr">access_token</span>) והגנת אבטחת מידע
+            (Cloudflare). האתר אינו מפעיל עוגיות פרסום או מעקב שיווקי של צד
+            שלישי.
+          </p>
+        </section>
+
+        <section>
+          <h2 className="text-xl font-semibold mb-3 text-emerald-400">
+            7. זכויות עיון, תיקון ומחיקה ויצירת קשר
+          </h2>
+          <p>
+            בהתאם לחוק הגנת הפרטיות, התשמ&quot;א-1981 (לרבות תיקון 13), כל אדם
+            זכאי לעיין במידע השמור עליו, לבקש את תיקונו או את מחיקתו. לפניות
+            בנושאי פרטיות או מימוש זכויות ניתן לפנות ישירות בדוא&quot;ל:{" "}
+            <a
+              href="mailto:shay.mordechai@proton.me"
+              className="text-emerald-400 hover:text-emerald-300 underline"
+              dir="ltr"
+            >
+              shay.mordechai@proton.me
+            </a>
+            .
+          </p>
+        </section>
+      </div>
+    </div>
+  );
 }

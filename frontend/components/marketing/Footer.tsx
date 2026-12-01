@@ -29,6 +29,9 @@ export default function Footer() {
           <Link href="/privacy" className="hover:text-white transition-colors">
             מדיניות פרטיות
           </Link>
+          <Link href="/accessibility" className="hover:text-white transition-colors">
+            הצהרת נגישות
+          </Link>
           <Link
             href="/partners/register"
             className="text-emerald-400 hover:text-emerald-300 font-semibold transition-colors"
