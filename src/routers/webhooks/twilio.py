@@ -74,7 +74,20 @@ async def validate_twilio_signature(request: Request) -> bool:
         )
 
     signature_url = _reconstruct_twilio_signature_url(request)
-    form_params = await request.form()
+    body_bytes = await request.body()
+    content_type = request.headers.get("content-type", "").lower()
+    if "application/json" in content_type:
+        import json
+
+        try:
+            form_params = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
+        except Exception:
+            form_params = {}
+    else:
+        from urllib.parse import parse_qs
+
+        parsed = parse_qs(body_bytes.decode("utf-8"), keep_blank_values=True)
+        form_params = {k: v[0] if len(v) == 1 else v for k, v in parsed.items()}
 
     payload = bytearray(signature_url.encode("utf-8"))
     for key in sorted(form_params.keys()):

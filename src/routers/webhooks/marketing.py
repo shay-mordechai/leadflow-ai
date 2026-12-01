@@ -177,6 +177,13 @@ async def receive_universal_landing_page_lead(
                 lead_name=lead_name,
                 business_name=biz_name,
             )
+            from src.tasks.followup_tasks import trigger_pre_call_micro_diagnosis_task
+
+            background_tasks.add_task(
+                trigger_pre_call_micro_diagnosis_task.delay,
+                str(tenant.id),
+                str(new_lead.id),
+            )
         except Exception as ex:
             logger.error(f"Failed to dispatch proactive WhatsApp welcome: {ex}")
 

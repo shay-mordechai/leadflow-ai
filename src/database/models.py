@@ -330,14 +330,18 @@ class Lead(Base):
     ai_rating = Column(Integer, nullable=True)
     ai_feedback_note = Column(Text, nullable=True)
 
-    # NEW: Long-term conversation memory and extracted state
+    # NEW: Long-term conversation memory, extracted state, and diagnostic tracking
     conversation_summary = Column(Text, nullable=True)
     extracted_state = Column(JSON, nullable=True)
     summary_message_count = Column(Integer, default=0, server_default="0", nullable=False)
+    diagnostic_question = Column(Text, nullable=True)
+    diagnostic_answer = Column(Text, nullable=True)
+    diagnostic_sent_at = Column(DateTime(timezone=True), nullable=True)
 
     user = relationship("User", back_populates="leads")
     media_files = relationship("MediaInteraction", back_populates="lead")
     sessions = relationship("MeetingSession", back_populates="lead")
+    appointments = relationship("Appointment", back_populates="lead", cascade="all, delete-orphan")
     messages = relationship(
         "Message",
         back_populates="lead",
@@ -495,6 +499,61 @@ class PendingApproval(Base):
 
     lead = relationship("Lead")
     user = relationship("User")
+
+
+class CallAnalysis(Base):
+    """
+    Stores post-call telephony transcripts, AI summaries, diagnostic follow-up questions,
+    and action routing decisions (HITL vs. delayed WhatsApp template).
+    """
+
+    __tablename__ = "call_analyses"
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    user_id = Column(GUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    lead_id = Column(GUID(), ForeignKey("leads.id", ondelete="SET NULL"), nullable=True, index=True)
+    call_sid = Column(String, unique=True, index=True, nullable=False)
+    from_number = Column(String, nullable=False)
+    to_number = Column(String, nullable=False)
+    transcript = Column(Text, nullable=False)
+    call_summary = Column(Text, nullable=True)
+    unresolved_question = Column(Text, nullable=True)
+    should_send_whatsapp = Column(Boolean, default=False)
+    whatsapp_topic = Column(String, nullable=True)
+    whatsapp_answer = Column(Text, nullable=True)
+    requires_human_approval = Column(Boolean, default=True)
+    confidence_score = Column(Float, default=0.0)
+    diagnostic_followup_questions = Column(JSON, nullable=True)
+    outcome = Column(String, default="UNKNOWN", index=True, nullable=True)
+    primary_pain_point = Column(Text, nullable=True)
+    value_drop_sent_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    status = Column(String, default="PROCESSED", index=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User")
+    lead = relationship("Lead")
+
+
+class Appointment(Base):
+    """
+    Stores confirmed appointments booked via in-chat or manual scheduling.
+    """
+
+    __tablename__ = "appointments"
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    user_id = Column(GUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    lead_id = Column(GUID(), ForeignKey("leads.id", ondelete="CASCADE"), nullable=False, index=True)
+    scheduled_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    status = Column(String, default="CONFIRMED", index=True, nullable=False)
+    service_name = Column(String, nullable=True)
+    notes = Column(Text, nullable=True)
+    reminder_sent_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    user = relationship("User")
+    lead = relationship("Lead", back_populates="appointments")
 
 
 class KnowledgeDocument(Base):

@@ -49,7 +49,7 @@ from src.routers import (
 )
 from src.routers import settings as settings_router
 from src.routers.billing import checkout, invoices
-from src.routers.webhooks import campaign, marketing, meshulam, twilio, whatsapp
+from src.routers.webhooks import campaign, marketing, meshulam, telephony, twilio, whatsapp
 
 # --- Services ---
 from src.services.communication.email import email_service
@@ -227,6 +227,7 @@ app.include_router(invoices.router, prefix="/api/v1/billing", tags=["Billing"])
 
 app.include_router(provisioning.router)
 app.include_router(twilio.router, prefix="/webhooks/twilio", tags=["Webhooks - Twilio"])
+app.include_router(telephony.router)
 app.include_router(whatsapp.router, prefix="/webhooks/whatsapp", tags=["Webhooks - WhatsApp"])
 app.include_router(meshulam.router, prefix="/webhooks/meshulam", tags=["Webhooks - Meshulam"])
 app.include_router(marketing.router)

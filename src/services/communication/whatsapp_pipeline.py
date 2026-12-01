@@ -295,6 +295,58 @@ async def _prepare_message_context(
     db.add(inbound_message)
     await db.flush()
 
+    # Capture micro-diagnosis answer if pending
+    if lead.diagnostic_question and not lead.diagnostic_answer:
+        lead.diagnostic_answer = text_body
+        logger.info(f"📝 Captured micro-diagnosis answer for lead {lead.id}")
+
+    # Check for in-chat booking slot confirmation reply
+    if (
+        lead.extracted_state
+        and isinstance(lead.extracted_state, dict)
+        and "proposed_slots" in lead.extracted_state
+    ):
+        from datetime import UTC, date, datetime, time
+
+        from src.database.models import Appointment
+        from src.services.lead_warming_service import match_booking_slot_reply
+
+        proposed_slots = lead.extracted_state["proposed_slots"]
+        matched_slot = match_booking_slot_reply(text_body, proposed_slots)
+        if matched_slot:
+            slot_date = date.fromisoformat(matched_slot["date"])
+            slot_time = time.fromisoformat(matched_slot["time"])
+            scheduled_dt = datetime.combine(slot_date, slot_time).replace(tzinfo=UTC)
+
+            appt = Appointment(
+                user_id=user.id,
+                lead_id=lead.id,
+                scheduled_at=scheduled_dt,
+                status="CONFIRMED",
+                service_name="פגישת ייעוץ / תיאום מהיר",
+            )
+            db.add(appt)
+            lead.needs_followup = False
+            lead.extracted_state.pop("proposed_slots", None)
+            confirmed_reply = f"מעולה! הפגישה נקבעה בהצלחה ל-{matched_slot['label']}. מחכים לראותך!"
+
+            phone_num_id = (
+                metadata.get("phone_number_id")
+                or (phone_record.provider_id if phone_record else None)
+                or settings.WHATSAPP_PHONE_ID
+            )
+            outbound_id = await send_whatsapp_message(phone_num_id, sender_id, confirmed_reply)
+            db.add(
+                Message(
+                    lead_id=lead.id,
+                    sender_type="bot",
+                    content=confirmed_reply,
+                    external_id=outbound_id,
+                )
+            )
+            await db.commit()
+            return "slot_confirmed", {}
+
     if lead.bot_active is False:
         logger.info("Muted lead %s (human takeover); inbound message saved", sender_id)
         return "muted", {}
@@ -462,6 +514,24 @@ async def _process_single_message(
         reply_text = ai_result.get("reply_text", "")
         qualification_score = ai_result.get("lead_qualification_score", 50)
         needs_human = ai_result.get("needs_human_escalation", False)
+        intent = ai_result.get("lead_intent", "").upper()
+        if (
+            intent == "BOOKING"
+            or "תור" in context["latest_message"]
+            or "פגישה" in context["latest_message"]
+        ):
+            lead_obj = await db.get(Lead, context["lead_id"])
+            if lead_obj and not (
+                lead_obj.extracted_state and "proposed_slots" in lead_obj.extracted_state
+            ):
+                from src.services.lead_warming_service import calculate_two_concrete_slots
+
+                slots = calculate_two_concrete_slots()
+                if not lead_obj.extracted_state:
+                    lead_obj.extracted_state = {}
+                lead_obj.extracted_state["proposed_slots"] = slots
+                reply_text += f"\n\nהנה שתי אפשרויות נוחות לקביעת פגישה:\n1. {slots[0]['label']}\n2. {slots[1]['label']}\nפשוט השיבו ב-1 או 2."
+
     except Exception as ai_error:
         logger.error(
             "Agent Harness inference failed for inbound message id=%s (%s)",

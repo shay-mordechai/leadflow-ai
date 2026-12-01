@@ -1,3 +1,12 @@
+יש כאן שלושה דברים שחשוב לסדר בצורה נקייה: קודם כל קובץ ה־`.clinerules` המעודכן והמאוחד שלך, אחר כך התייחסות ל־**ClinePass**, ולבסוף **פרומפט סטטי קבוע** שאפשר לשמור ולהעדכן בו רק שורת יעד/הקשר דינמית בכל פעם.
+
+---
+
+### 1. קובץ `.clinerules` מעודכן ומאוחד (`leadflow-ai`)
+
+הקובץ ששלחת מצוין וכולל את הארכיטקטורה, ה־RLS, ה־Wasm DLP וה־CI gates. יישרתי בו שתי סתירות קטנות שנוצרו כששילבנו את "Lite Mode" מול סעיף ה־Subagent בסוף, והוספתי את תבנית ה־Validator Subagent:
+
+```markdown
 # LeadFlow AI (`leadflow-ai`) — Architecture & Autonomous Agent Guidelines
 
 ## 1. System Overview & Tech Stack
@@ -8,7 +17,7 @@ Multi-tenant SaaS platform for automated lead qualification and conversational s
 - **Data Stores:**
   - **PostgreSQL 15 Alpine (`127.0.0.1:5432`):** Enforces tenant isolation via `FORCE ROW LEVEL SECURITY` and least-privilege roles (`leadflow_migrator`, `leadflow_writer`, `leadflow_reader`). Local tests must target `leadflow_test` exclusively—never `leadflow_prod`.
   - **Redis 7 Alpine (`127.0.0.1:6379`):** Idempotency locks (`SET NX`), JWT `jti` revocation blocklist, and atomic token quotas.
-- **Edge Proxy & DLP:** Cloudflare Zero-Trust Tunnels (`cloudflared`) → Envoy Proxy (`v1.28`, port `10000`) running a custom Rust/WebAssembly egress filter (`data-gate/src/lib.rs` → `data_hop_firewall.wasm`, `proxy-wasm` v0.2.4).
+- **Edge Proxy & DLP:** Cloudflare Zero-Trust Tunnels (`cloudflared`) -> Envoy Proxy (`v1.28`, port `10000`) running a custom Rust/WebAssembly egress filter (`data-gate/src/lib.rs` -> `data_hop_firewall.wasm`, `proxy-wasm` v0.2.4).
 - **AI Engine (`GeminiTieredRouter`):**
   - **Tier 1 (`gemini-flash-lite-latest`):** Low-latency intent classification and status parsing.
   - **Tier 2 (`gemini-flash-latest`):** Complex sales qualification, objection handling, and dynamic tenant RAG.
@@ -21,11 +30,8 @@ Multi-tenant SaaS platform for automated lead qualification and conversational s
 
 ---
 
-## 2. Autonomous Execution Protocol (Plan-Act-Verify — Lite Mode)
-
-Execute all phases directly in the active lightweight/fast model session. **DO NOT** spawn sub-agents or escalate to heavier/expensive models unless explicitly instructed by the user.
-
-Whenever a task involves modifying code, database schemas, or infrastructure and verifying them with tests (`pytest` / `npm test`), follow this three-stage workflow:
+## 2. Execution Protocol (Plan-Act-Verify)
+Whenever a task involves modifying code, database schemas, or infrastructure and verifying them with tests (`pytest` / `npm test` / `tsc`), follow this three-stage workflow:
 
 1. **PLAN Phase (Read-Only Analysis):**
    - Inspect relevant files, logs, database states, and failure tracebacks before making any edits.
@@ -33,11 +39,11 @@ Whenever a task involves modifying code, database schemas, or infrastructure and
    - Identify affected security invariants (RLS, tenant context, webhook signatures, PII masking) upfront.
 2. **ACT Phase (Targeted Execution):**
    - Execute the plan step-by-step without deviating from architectural constraints.
-   - Run the relevant unit and security test suites (`pytest`) after applying changes to verify behavior.
+   - Run the relevant unit, security, and frontend checks after applying changes to verify behavior.
    - **Test Integrity Rule:** NEVER modify, weaken, mock out, or skip existing test assertions in `tests/` to make a failing test pass—fix the underlying application, migration, or environment issue instead.
 3. **Circuit Breaker (Stop & Report Rule):**
    - Track consecutive test failures during the ACT phase.
-   - If the same test suite fails **2 times in a row** or hits a complex PostgreSQL RLS, role-permission, or async/sync driver issue, **stop editing immediately** and output a concise summary of the root cause and full traceback for user review instead of looping or spawning sub-agents.
+   - If the same test suite fails **2 times in a row** or hits a complex PostgreSQL RLS, role-permission, or async/sync driver issue, **stop editing immediately** and output a concise summary of the root cause and full traceback for user review instead of looping or spawning extra sub-agents.
 
 ---
 
@@ -50,6 +56,7 @@ Whenever a task involves modifying code, database schemas, or infrastructure and
 2. **Database Migrations & Connection Drivers:**
    - Alembic (`alembic/env.py`) runs synchronously and normalizes `postgresql+asyncpg://` to `postgresql+psycopg2://`. Use `ALEMBIC_DATABASE_URL` with the `leadflow_migrator` (or DB owner) role when running schema migrations.
    - Local development and test runs must resolve PostgreSQL via `127.0.0.1:5432/leadflow_test` (use hostname `db` only inside Compose container networks).
+   - Manage test `app.dependency_overrides` strictly inside pytest fixtures with proper setup and teardown/restoration—never mutate overrides at module import time or wipe unrelated overrides globally.
 3. **Zero Hardcoded Secrets & Disk Hygiene:**
    - Never read, print, log, or hardcode `.env*` files, API keys, or cloud credentials.
    - In `production`, `src/config.py` rejects on-disk `.env` / `.env.test` files; secrets must be supplied via environment variables or AWS SSM Parameter Store.
@@ -65,38 +72,39 @@ Whenever a task involves modifying code, database schemas, or infrastructure and
    - Encapsulate all untrusted user inputs inside XML boundary tags (`<system>`, `<latest_user_message>`) in `src/services/ai/prompt_builder.py`.
    - Enforce structured Pydantic outputs (`WhatsAppAgentResponse`), a maximum of **15 conversation turns**, **512 output tokens**, a **7-second timeout**, and Redis atomic quota tracking (`incrby`/`decrby`).
 8. **Webhook & File Security:**
-   - All inbound webhooks must validate cryptographic signatures before processing (`X-Hub-Signature-256` with 5-minute replay window for Meta; constant-time `X-Twilio-Signature` HMAC-SHA1 for Twilio; `X-Tenant-Key` + Redis `SET NX` idempotency for Campaign leads).
+   - All inbound webhooks must validate cryptographic signatures before processing (`X-Hub-Signature-256` with 5-minute replay window for Meta; constant-time `X-Twilio-Signature` HMAC-SHA1 for Twilio; `X-Tenant-Key` + Redis `SET NX` idempotency for Campaign leads; HMAC-SHA256 + DB `PaymentTransaction` idempotency for Meshulam/Grow).
    - PDF generation must use `fpdf2` plain-text primitives only (no HTML-to-PDF engines) with strict `os.path.basename` and regex filename sanitization inside `storage/pdfs`.
 9. **Code Comments & Style:**
    - All code comments, docstrings, and commit messages **MUST** be written in clear, professional technical English.
 
 ---
 
-## 4. Mandatory Pre-Commit & CI/CD Verification Gates
+## 4. Mandatory Verification Gates
 
-Before committing or pushing any changes, agents **MUST** ensure all CI gates pass with zero errors or formatting diffs:
+Before declaring any task complete, verify there are zero regressions, zero temporary artifacts, and zero `XX%` placeholders:
 
 ```bash
-# 1. Linting & Import Sorting (No duplicate or unsorted imports)
+# 1. Linting & Import Sorting
 ruff check src tests
 
 # 2. Strict Code Formatting Check
 ruff format --check src tests
 
-# 3. Supply-Chain Vulnerability Audit (Zero known CVEs allowed)
+# 3. Supply-Chain Vulnerability Audit (when dependencies change)
 pip-audit -r requirements.txt
 
 # 4. Database Migration Drift Check
 alembic check
 
-# 5. Automated Unit & Security Tests
+# 5. Automated Unit & Security Tests + Frontend Type Check
 pytest tests/test_main.py tests/security/ -v
+(cd frontend && npx tsc --noEmit)
 
 ```
 
 ### Building & Verifying the Rust/Wasm Filter (Immutable Host / Podman)
 
-When modifying `data-gate/src/lib.rs` on an immutable Linux host (e.g., Fedora Kinoite):
+When modifying `data-gate/src/lib.rs` on an immutable Linux host:
 
 ```bash
 cd data-gate
@@ -111,11 +119,21 @@ systemctl --user restart leadflow-data-gate.service
 
 ## 5. Restricted Paths (DO NOT MODIFY, PRINT, OR READ)
 
-* `.env*` (blocked via `.claude/settings.json` hook with `Exit 2`)
+* `.env*`
 * `*.pem`, `*.key`, `*.crt`
 * `terraform/*.tfstate*`
-* `storage/pdfs/*` (runtime customer artifacts)
+* `storage/pdfs/*`
 
-### Automated Guardrails & Verification Gate
-- **Post-Edit Python Hook (`.claude/hooks/post_edit_py_guard.sh`):** Automatically runs `py_compile` and `ruff check` on every edited `.py` file. Fix any reported syntax or lint issue immediately before proceeding.
-- **Independent Verifier (`.claude/agents/verifier.md`):** Before declaring any multi-file or feature task complete, invoke the read-only `verifier` sub-agent (or run the full `./venv/bin/pytest -q` + `./venv/bin/ruff check` gate) to confirm zero regressions, zero temporary artifacts, and zero `XX%` placeholders.
+### Validator Subagent Prompt (Fresh Context)
+
+Use this prompt when spawning a fresh-context validator to inspect `git diff` directly:
+
+```text
+Inspect `git diff` and `git status` in this repository against `.clinerules`.
+Verify:
+1. No changes outside the requested task scope or inside Restricted Paths.
+2. Tenant isolation, RLS context cleanup, webhook signature verification, idempotency, and PII masking are preserved.
+3. No test assertions in `tests/` were weakened or skipped, and no stray temporary files remain.
+Run the relevant `pytest` / `ruff` / `tsc` checks and return `VERDICT: PASS` or `VERDICT: FAIL` with concrete findings.
+
+```

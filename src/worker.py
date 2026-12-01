@@ -1,4 +1,3 @@
-# src/worker.py
 import logging
 
 from celery import Celery
@@ -18,6 +17,7 @@ celery_app = Celery(
         "src.tasks.followup_tasks",
         "src.tasks.marketing_advisor",
         "src.tasks.retention_tasks",
+        "src.tasks.telephony_tasks",
         "src.tasks.watchdog_tasks",
     ],
 )
@@ -34,6 +34,9 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     # Prevent memory leaks (memory optimization per child process)
     worker_max_tasks_per_child=50,
+    # Prevent stuck audio/network tasks from freezing worker processes
+    task_soft_time_limit=300,
+    task_time_limit=360,
     task_routes={
         "src.tasks.marketing_advisor.dispatch_weekly_marketing_digests": {"queue": "rag_read"},
         "src.tasks.marketing_advisor.analyze_tenant_marketing": {"queue": "rag_read"},
@@ -41,6 +44,8 @@ celery_app.conf.update(
         "src.tasks.marketing_advisor.dispatch_weekly_content_discovery": {"queue": "rag_read"},
         "src.tasks.marketing_advisor.discover_tenant_content": {"queue": "rag_read"},
         "src.tasks.marketing_advisor.persist_content_suggestions": {"queue": "mutations"},
+        "process_post_call_recording": {"queue": "default"},
+        "send_post_call_whatsapp": {"queue": "mutations"},
         "src.tasks.rag_*": {"queue": "rag_read"},
         "rag_*": {"queue": "rag_read"},
         "*.rag_*": {"queue": "rag_read"},
@@ -63,6 +68,10 @@ celery_app.conf.update(
             "task": "src.tasks.backup_tasks.run_backup",
             "schedule": crontab(hour=2, minute=0),  # Daily at 02:00 AM
         },
+        "send-personalized-appointment-reminders": {
+            "task": "src.tasks.followup_tasks.send_personalized_appointment_reminders",
+            "schedule": crontab(minute="*/30"),  # Every 30 minutes
+        },
         "weekly-marketing-advisor-digest": {
             "task": "src.tasks.marketing_advisor.dispatch_weekly_marketing_digests",
             "schedule": crontab(minute=0, hour=8, day_of_week=1),  # Mondays at 08:00 AM UTC
@@ -81,8 +90,6 @@ logger = logging.getLogger("CeleryWorker")
 
 @celery_app.task(name="ping_test")
 def ping_test(message: str):
-    """
-    A simple test task to verify the worker is listening.
-    """
-    logger.info(f"🏓 PONG! Received message: {message}")
+    """Verify that the Celery worker is listening and processing tasks."""
+    logger.info("PONG! Received message: %s", message)
     return f"Processed: {message}"

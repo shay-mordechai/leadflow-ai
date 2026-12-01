@@ -293,6 +293,9 @@ async def _send_welcome_whatsapp_background(lead_id: UUID, phone: str, name: str
             logger.info(
                 f"🚀 Speed-to-Lead: Proactive welcome dispatched to {clean_phone} for lead {lead_id}"
             )
+            from src.tasks.followup_tasks import trigger_pre_call_micro_diagnosis_task
+
+            trigger_pre_call_micro_diagnosis_task.delay(str(user_id), str(lead_id))
     except Exception as wa_err:
         logger.error(f"WhatsApp outreach background failed for lead {lead_id}: {wa_err}")
     finally:
@@ -434,6 +437,29 @@ async def submit_lead_ai_feedback(
         f"📝 AI Feedback recorded for lead {lead_id} (rating: {feedback.rating}) by tenant {current_user.email}"
     )
     return {"status": "success", "message": "Feedback recorded successfully"}
+
+
+@router.get("/{lead_id}/pre-call-brief")
+@limiter.limit("30/minute")
+async def get_lead_pre_call_brief(
+    request: Request,
+    response: Response,
+    lead_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Returns a 10-second pre-call brief for the business owner synthesized from RAG and lead diagnostics.
+    """
+    response.headers["X-Data-TTL"] = "1"
+    lead = db.query(Lead).filter(Lead.id == lead_id, Lead.user_id == current_user.id).first()
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    from src.services.lead_warming_service import generate_pre_call_brief
+
+    brief = await generate_pre_call_brief(db, str(current_user.id), str(lead_id))
+    return brief
 
 
 # --- HITL Approval Endpoints (Phase 3) ---

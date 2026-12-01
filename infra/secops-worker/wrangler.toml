@@ -1,0 +1,8 @@
+name = "leadflow-secops-triage"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+ALERT_TO_EMAIL = "shay.mordechai@proton.me"
+ALERT_FROM_EMAIL = "MyLeads SecOps <alerts@secops.my-leads.app>"
+GEMINI_MODEL = "gemini-flash-lite-latest"
