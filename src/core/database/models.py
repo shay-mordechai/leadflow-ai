@@ -256,6 +256,8 @@ class BusinessProfile(Base):
     meta_page_id = Column(String, index=True, nullable=True)
     instagram_account_id = Column(String, index=True, nullable=True)
     meta_access_token = Column(Text, nullable=True)
+    meta_pixel_id = Column(String, nullable=True)
+    meta_capi_access_token = Column(Text, nullable=True)
 
     # Guided Brand DNA & Keyword Content Discovery
     brand_style = Column(Text, nullable=True)
@@ -309,6 +311,8 @@ class Lead(Base):
     name = Column(String, nullable=True)
     phone_number = Column(String, index=True, nullable=True)
     email = Column(String, index=True, nullable=True)
+    meta_sender_id = Column(String, nullable=True, index=True)
+    ctwa_clid = Column(String, nullable=True)
     city = Column(String, nullable=True)
 
     source = Column(Enum(LeadSource), default=LeadSource.MANUAL, nullable=False)

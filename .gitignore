@@ -96,3 +96,5 @@ data-gate/target/
 
 # Local eval run output
 evals/last_report.json
+venv
+venv/

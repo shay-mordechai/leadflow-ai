@@ -3,11 +3,16 @@ import logging
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from src.core.database.models import AIAgent, BusinessProfile, User
-from src.core.database.session import get_db
+from src.core.database.session import (
+    get_db,
+    reset_current_tenant_context,
+    set_current_tenant_context,
+)
 from src.core.schemas.user import AIAgentSchema, AISettingsSchema
 from src.core.security.audit import audit_service
 from src.core.security.dependencies import get_current_user
@@ -25,6 +30,84 @@ class ChatMessage(BaseModel):
 class SimulateRequest(BaseModel):
     message: str
     history: list[ChatMessage] = []
+
+
+class MetaCAPISettingsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pixel_id: str = Field(min_length=1, max_length=64, pattern=r"^\d+$")
+    access_token: str = Field(min_length=1, max_length=4096)
+
+    @field_validator("access_token")
+    @classmethod
+    def validate_access_token(cls, value: str) -> str:
+        token = value.strip()
+        if not token:
+            raise ValueError("Meta CAPI access token must not be blank")
+        return token
+
+
+def _bind_tenant_to_transaction(db: Session, tenant_id: str) -> None:
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+            {"tenant_id": tenant_id},
+        )
+
+
+@router.put("/meta-capi", status_code=status.HTTP_200_OK)
+def update_meta_capi_settings(
+    data: MetaCAPISettingsRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    tenant_token = set_current_tenant_context(str(current_user.id))
+    try:
+        _bind_tenant_to_transaction(db, str(current_user.id))
+        profile = (
+            db.query(BusinessProfile).filter(BusinessProfile.user_id == current_user.id).first()
+        )
+        if profile is None:
+            profile = BusinessProfile(
+                id=uuid4(),
+                user_id=current_user.id,
+                business_name=current_user.business_name or current_user.name,
+                business_type=current_user.business_type or "General",
+            )
+            db.add(profile)
+
+        profile.meta_pixel_id = data.pixel_id
+        profile.meta_capi_access_token = data.access_token
+        db.commit()
+        return {"status": "success", "capi_configured": True}
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        reset_current_tenant_context(tenant_token)
+
+
+@router.delete("/meta-capi", status_code=status.HTTP_200_OK)
+def clear_meta_capi_settings(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    tenant_token = set_current_tenant_context(str(current_user.id))
+    try:
+        _bind_tenant_to_transaction(db, str(current_user.id))
+        profile = (
+            db.query(BusinessProfile).filter(BusinessProfile.user_id == current_user.id).first()
+        )
+        if profile is not None:
+            profile.meta_pixel_id = None
+            profile.meta_capi_access_token = None
+            db.commit()
+        return {"status": "success", "capi_configured": False}
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        reset_current_tenant_context(tenant_token)
 
 
 @router.get("", response_model=AISettingsSchema)

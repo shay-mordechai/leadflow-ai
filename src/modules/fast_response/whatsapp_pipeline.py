@@ -9,7 +9,7 @@ import bleach
 import httpx
 from google import genai
 from google.genai import types
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,8 +27,13 @@ from src.core.database.models import (
     WebhookDLQ,
     WebhookProvider,
 )
-from src.core.database.session import AsyncSessionLocal
+from src.core.database.session import (
+    AsyncSessionLocal,
+    reset_current_tenant_context,
+    set_current_tenant_context,
+)
 from src.core.schemas.ai_response import WhatsAppAgentResponse
+from src.modules.integrations.adapters.meta_capi import meta_capi_adapter
 
 logger = logging.getLogger("WhatsAppPipeline")
 
@@ -99,6 +104,41 @@ async def _safe_db_rollback(db: Any) -> None:
         result = db.rollback()
         if inspect.isawaitable(result):
             await result
+
+
+async def _dispatch_meta_conversion(
+    db: AsyncSession,
+    user_id: Any,
+    lead_id: Any,
+    event_name: str,
+    event_id: str,
+) -> None:
+    tenant_token = set_current_tenant_context(str(user_id))
+    try:
+        lead = await db.get(Lead, lead_id)
+        profile = await db.scalar(
+            select(BusinessProfile).where(BusinessProfile.user_id == user_id).limit(1)
+        )
+        await _safe_db_commit(db)
+        if lead is None or profile is None or not profile.meta_pixel_id:
+            return
+
+        access_token = profile.meta_capi_access_token or profile.meta_access_token
+        if not access_token:
+            logger.info("Meta CAPI conversion skipped because tenant credentials are incomplete")
+            return
+
+        await meta_capi_adapter.send_event(
+            pixel_id=profile.meta_pixel_id,
+            access_token=access_token,
+            event_name=event_name,
+            event_id=event_id,
+            phone_number=lead.phone_number,
+            email=lead.email,
+            ctwa_clid=lead.ctwa_clid,
+        )
+    finally:
+        reset_current_tenant_context(tenant_token)
 
 
 async def _rollback_before_credit_release(db: Any) -> None:
@@ -245,6 +285,13 @@ def _apply_flow_answers(lead: Lead, answers: dict[str, str]) -> None:
         lead.qualification_score = int(score)
 
 
+def _persist_ctwa_referral(lead: Lead, message: dict[str, Any]) -> None:
+    referral = message.get("referral")
+    click_id = referral.get("ctwa_clid") if isinstance(referral, dict) else None
+    if isinstance(click_id, str) and click_id.strip():
+        lead.ctwa_clid = click_id.strip()[:512]
+
+
 async def _resolve_tenant(
     db: AsyncSession,
     metadata: dict[str, Any],
@@ -252,26 +299,43 @@ async def _resolve_tenant(
     phone_number_id = (metadata.get("phone_number_id") or "").strip()
     display_phone = _digits_only(metadata.get("display_phone_number"))
     phone_record = None
+    is_postgresql = db.bind.dialect.name == "postgresql"
+    if is_postgresql:
+        await db.execute(text("SELECT set_config('app.rls_bypass', 'on', true)"))
+    try:
+        if phone_number_id:
+            phone_record = await db.scalar(
+                select(PhoneNumber).where(PhoneNumber.provider_id == phone_number_id).limit(1)
+            )
 
-    if phone_number_id:
-        phone_record = await db.scalar(
-            select(PhoneNumber).where(PhoneNumber.provider_id == phone_number_id).limit(1)
-        )
-
-    if phone_record is None and display_phone:
-        phone_tail = display_phone[-9:] if len(display_phone) >= 9 else display_phone
-        phone_record = await db.scalar(
-            select(PhoneNumber).where(PhoneNumber.number.contains(phone_tail)).limit(1)
-        )
+        if phone_record is None and display_phone:
+            phone_tail = display_phone[-9:] if len(display_phone) >= 9 else display_phone
+            phone_record = await db.scalar(
+                select(PhoneNumber).where(PhoneNumber.number.contains(phone_tail)).limit(1)
+            )
+    finally:
+        if is_postgresql:
+            await db.execute(text("SELECT set_config('app.rls_bypass', 'off', true)"))
 
     if phone_record is not None:
-        return await db.get(User, phone_record.owner_id), phone_record
+        user = await db.get(User, phone_record.owner_id)
+        if user is not None and is_postgresql:
+            await db.execute(
+                text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+                {"tenant_id": str(user.id)},
+            )
+        return user, phone_record
 
     if display_phone:
         phone_tail = display_phone[-9:] if len(display_phone) >= 9 else display_phone
         user = await db.scalar(
             select(User).where(User.assigned_phone_number.contains(phone_tail)).limit(1)
         )
+        if user is not None and is_postgresql:
+            await db.execute(
+                text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+                {"tenant_id": str(user.id)},
+            )
         return user, None
     return None, None
 
@@ -401,13 +465,6 @@ async def _prepare_message_context(
         logger.warning("Skipping Meta message without an external message ID")
         return "ignored_missing_message_id", {}
 
-    existing_id = await db.scalar(
-        select(Message.id).where(Message.external_id == external_id).limit(1)
-    )
-    if existing_id:
-        logger.warning("Ignoring duplicate Meta WhatsApp message id=%s", external_id)
-        return "duplicate", {}
-
     sender_id = _digits_only(message.get("from"))
     text_body = _extract_text_body(message)
     _, reply_id, flow_answers = _extract_interactive_data(message)
@@ -431,6 +488,13 @@ async def _prepare_message_context(
             metadata.get("display_phone_number"),
         )
         return "ignored_unassigned_number", {}
+
+    existing_id = await db.scalar(
+        select(Message.id).where(Message.external_id == external_id).limit(1)
+    )
+    if existing_id:
+        logger.warning("Ignoring duplicate Meta WhatsApp message id=%s", external_id)
+        return "duplicate", {}
 
     agent = await db.scalar(select(AIAgent).where(AIAgent.user_id == user.id).limit(1))
     if agent is None or not agent.is_active:
@@ -457,6 +521,7 @@ async def _prepare_message_context(
     elif lead.status == LeadStatus.NEW:
         lead.status = LeadStatus.IN_PROGRESS
         lead.needs_followup = False
+    _persist_ctwa_referral(lead, message)
 
     inbound_message = Message(
         lead_id=lead.id,
@@ -484,6 +549,50 @@ async def _prepare_message_context(
         reply_id,
     ):
         return "slot_confirmed", {}
+        from datetime import UTC, date, datetime, time
+
+        from src.core.database.models import Appointment
+        from src.modules.active_closing.lead_warming_service import match_booking_slot_reply
+
+        proposed_slots = lead.extracted_state["proposed_slots"]
+        matched_slot = match_booking_slot_reply(text_body, proposed_slots)
+        if matched_slot:
+            slot_date = date.fromisoformat(matched_slot["date"])
+            slot_time = time.fromisoformat(matched_slot["time"])
+            scheduled_dt = datetime.combine(slot_date, slot_time).replace(tzinfo=UTC)
+
+            appt = Appointment(
+                user_id=user.id,
+                lead_id=lead.id,
+                scheduled_at=scheduled_dt,
+                status="CONFIRMED",
+                service_name="פגישת ייעוץ / תיאום מהיר",
+            )
+            db.add(appt)
+            lead.needs_followup = False
+            lead.extracted_state.pop("proposed_slots", None)
+            confirmed_reply = f"מעולה! הפגישה נקבעה בהצלחה ל-{matched_slot['label']}. מחכים לראותך!"
+
+            phone_num_id = (
+                metadata.get("phone_number_id")
+                or (phone_record.provider_id if phone_record else None)
+                or settings.WHATSAPP_PHONE_ID
+            )
+            outbound_id = await send_whatsapp_message(phone_num_id, sender_id, confirmed_reply)
+            db.add(
+                Message(
+                    lead_id=lead.id,
+                    sender_type="bot",
+                    content=confirmed_reply,
+                    external_id=outbound_id,
+                )
+            )
+            await db.commit()
+            return "slot_confirmed", {
+                "user_id": user.id,
+                "lead_id": lead.id,
+                "appointment_id": appt.id,
+            }
 
     if lead.bot_active is False:
         logger.info("Muted lead %s (human takeover); inbound message saved", sender_id)
@@ -582,7 +691,7 @@ async def _prepare_message_context(
     }
 
 
-async def _process_single_message(
+async def _process_single_message_inner(
     db: AsyncSession,
     metadata: dict[str, Any],
     contacts: list[dict[str, Any]],
@@ -595,6 +704,25 @@ async def _process_single_message(
     except IntegrityError:
         logger.warning("Concurrent duplicate Meta WhatsApp message id=%s", message.get("id"))
         return "duplicate"
+
+    if context.get("tenant_id"):
+        set_current_tenant_context(str(context["tenant_id"]))
+
+    if result == "slot_confirmed":
+        try:
+            await _dispatch_meta_conversion(
+                db,
+                context["user_id"],
+                context["lead_id"],
+                "Schedule",
+                f"appointment_{context['appointment_id']}",
+            )
+        except Exception as conversion_error:
+            logger.error(
+                "Meta CAPI Schedule dispatch failed (%s)",
+                type(conversion_error).__name__,
+            )
+        return result
 
     if result in {"limit_exceeded", "turn_limit_reached"}:
         try:
@@ -696,6 +824,7 @@ async def _process_single_message(
         return "gemini_failed"
 
     post_inference_result: str | None = None
+    qualified = False
     try:
         async with db.begin():
             lead = await db.get(Lead, context["lead_id"])
@@ -710,6 +839,7 @@ async def _process_single_message(
                 post_inference_result = "muted_during_inference"
             else:
                 lead.qualification_score = qualification_score
+                qualified = lead.status == LeadStatus.QUALIFIED
                 if needs_human:
                     lead.bot_active = False
                     lead.requires_human = True
@@ -725,6 +855,20 @@ async def _process_single_message(
     if post_inference_result is not None:
         await _release_ai_message_credit(db, context["user_id"])
         return post_inference_result
+    if qualified:
+        try:
+            await _dispatch_meta_conversion(
+                db,
+                context["user_id"],
+                context["lead_id"],
+                "Lead",
+                f"qualified_{context['lead_id']}",
+            )
+        except Exception as conversion_error:
+            logger.error(
+                "Meta CAPI Lead dispatch failed (%s)",
+                type(conversion_error).__name__,
+            )
 
     try:
         if interactive_reply_payload:
@@ -783,6 +927,20 @@ async def _process_single_message(
         outbound_id,
     )
     return "ai_replied"
+
+
+async def _process_single_message(
+    db: AsyncSession,
+    metadata: dict[str, Any],
+    contacts: list[dict[str, Any]],
+    message: dict[str, Any],
+    client: Any,
+) -> str:
+    tenant_token = set_current_tenant_context(None)
+    try:
+        return await _process_single_message_inner(db, metadata, contacts, message, client)
+    finally:
+        reset_current_tenant_context(tenant_token)
 
 
 async def process_whatsapp_message(payload: dict[str, Any]) -> None:
