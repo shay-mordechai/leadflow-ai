@@ -12,6 +12,7 @@ from fastapi import BackgroundTasks, HTTPException
 from starlette.requests import Request
 
 from src.core.ai.harness import agent_harness
+from src.core.database.models import Message, WebhookDLQ
 from src.modules.fast_response import whatsapp_pipeline
 from src.modules.fast_response.conversation_memory import ConversationMemoryService
 from src.modules.integrations.webhooks import campaign, whatsapp
@@ -234,7 +235,12 @@ async def test_outbound_message_is_not_persisted_when_meta_rejects_send(monkeypa
 
     assert result == "meta_send_failed"
     send_message.assert_awaited_once()
-    add_message.assert_not_called()
+    added_objects = [call.args[0] for call in add_message.call_args_list if call.args]
+    assert not any(
+        isinstance(added, Message) or getattr(added, "sender_type", None) == "assistant"
+        for added in added_objects
+    )
+    assert sum(isinstance(added, WebhookDLQ) for added in added_objects) == 1
 
 
 @pytest.mark.asyncio

@@ -11,6 +11,7 @@ from redis.exceptions import RedisError
 
 from src.core.background_task_capacity import background_task_capacity
 from src.core.config import settings
+from src.core.security.validation import normalize_e164
 
 router = APIRouter(tags=["Webhooks - Campaign"])
 logger = logging.getLogger("CampaignWebhook")
@@ -27,10 +28,10 @@ class InboundLeadPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     lead_name: StrictStr = Field(max_length=50)
-    # E.164 uses a leading plus, a nonzero country-code digit, and at most 15 digits.
+    # Normalize local and international formats before Redis and database idempotency.
     phone_number: Annotated[
         StrictStr,
-        Field(pattern=r"^\+[1-9]\d{1,14}$"),
+        Field(min_length=9, max_length=32),
     ]
     campaign_source: StrictStr = Field(max_length=100)
     notes: StrictStr | None = Field(default=None, max_length=250)
@@ -64,7 +65,19 @@ async def verify_campaign_tenant_key(
 
 async def _reserve_lead_idempotency_key(phone_number: str) -> bool:
     """Atomically claim a lead key in shared Redis storage across all workers."""
-    phone_hash = hashlib.sha256(phone_number.encode("utf-8")).hexdigest()
+    raw_digits = "".join(character for character in phone_number if character.isdigit())
+    if raw_digits.startswith("972") and not phone_number.strip().startswith(("+972", "00972")):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Invalid phone number format",
+        )
+    normalized_phone = normalize_e164(phone_number)
+    if not normalized_phone:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Invalid phone number format",
+        )
+    phone_hash = hashlib.sha256(normalized_phone.encode("utf-8")).hexdigest()
     key = f"campaign:webhook:lead:{phone_hash}"
     try:
         claimed = await redis_client.set(

@@ -236,7 +236,7 @@ cd data-gate && cargo test && cd ..
 ruff check src tests && ruff format --check src tests
 STORAGE_DIR=/tmp/leadflow-storage PATH="$PWD/venv/bin:$PATH" ./scripts/verify_harness.sh
 ```
-DONE!)
+DONE!
 ---
 ### Global Guardrails
 1. **Modular Monolith Boundaries:** Keep shared infrastructure in `src/core/` and domain logic isolated inside `src/modules/{fast_response,active_closing,integrations,lead_exchange}/`. Never introduce legacy `src/services/` or `src/tasks/` imports.
@@ -264,7 +264,7 @@ Verify with:
 ruff check src tests && ruff format --check src tests
 STORAGE_DIR=/tmp/leadflow-storage PATH="$PWD/venv/bin:$PATH" ./scripts/verify_harness.sh
 ```
-
+DONE!
 ---
 
 ## 🔭 TIER 2: Optimization Cycle #3 & V2 (Post-Pilot Only)

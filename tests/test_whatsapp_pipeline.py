@@ -302,6 +302,79 @@ class TestWebhookWorkerLogic:
         mock_db.rollback.assert_awaited_once()
 
     @pytest.mark.asyncio
+    async def test_meta_delivery_failure_enqueues_dlq_without_refunding_quota(self):
+        from src.modules.fast_response import whatsapp_pipeline
+
+        mock_db = AsyncMock()
+        mock_db.in_transaction = MagicMock(return_value=False)
+        transaction = MagicMock()
+        transaction.__aenter__ = AsyncMock(return_value=None)
+        transaction.__aexit__ = AsyncMock(return_value=None)
+        mock_db.begin = MagicMock(return_value=transaction)
+        mock_db.add = MagicMock()
+        mock_db.get = AsyncMock(
+            side_effect=lambda model, _: (
+                MagicMock(bot_active=True) if model is whatsapp_pipeline.Lead else MagicMock()
+            )
+        )
+        context = {
+            "tenant_id": "test-tenant",
+            "lead_id": "test-lead",
+            "user_id": "test-user",
+            "phone_number_id": "123456",
+            "sender_id": "972500000000",
+            "business_type": "Fitness",
+            "business_name": "Gym",
+            "products_services": "Training",
+            "custom_instructions": "",
+            "lead_name": "Dan",
+            "lead_source": "WhatsApp",
+            "latest_message": "Hello",
+        }
+
+        with (
+            patch(
+                "src.modules.fast_response.whatsapp_pipeline._prepare_message_context",
+                new_callable=AsyncMock,
+                return_value=("ready", context),
+            ),
+            patch(
+                "src.modules.fast_response.conversation_memory.ConversationMemoryService.get_lead_memory",
+                new_callable=AsyncMock,
+                return_value={"recent_history": []},
+            ),
+            patch(
+                "src.core.ai.harness.AgentHarness.execute_turn",
+                new_callable=AsyncMock,
+                return_value={
+                    "reply_text": "Retry me",
+                    "lead_qualification_score": 80,
+                    "needs_human_escalation": False,
+                },
+            ),
+            patch(
+                "src.modules.fast_response.whatsapp_pipeline.send_whatsapp_message",
+                new_callable=AsyncMock,
+                side_effect=RuntimeError("Meta unavailable"),
+            ),
+            patch(
+                "src.modules.fast_response.whatsapp_pipeline._release_ai_message_credit",
+                new_callable=AsyncMock,
+            ) as mock_release,
+        ):
+            result = await whatsapp_pipeline._process_single_message(
+                mock_db,
+                {"phone_number_id": "123456"},
+                [],
+                {"id": "wamid.retry"},
+                AsyncMock(),
+            )
+
+        assert result == "meta_send_failed"
+        mock_release.assert_not_awaited()
+        assert mock_db.add.call_count == 1
+
+    @pytest.mark.asyncio
     async def test_redis_debounce_uses_integer_millisecond_ttl(self):
         from src.modules.fast_response import whatsapp_pipeline
 

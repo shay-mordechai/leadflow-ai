@@ -82,6 +82,10 @@ celery_app.conf.update(
             "task": "purge_expired_tenant_data",
             "schedule": crontab(minute=0),  # Hourly cleanup
         },
+        "send-trial-cutoff-alerts": {
+            "task": "send_trial_cutoff_alerts",
+            "schedule": crontab(minute=15, hour="*/6"),  # Every 6 hours
+        },
         "run-smart-followups": {
             "task": "src.modules.active_closing.followup_tasks.process_smart_followups",
             "schedule": crontab(minute=0),  # Hourly check for stale leads

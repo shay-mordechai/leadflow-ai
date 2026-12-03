@@ -119,7 +119,15 @@ def process_dlq_events():
 
                         # לוגיקת עיבוד לפי ספק
                         if dlq.provider == WebhookProvider.META:
-                            # Meta/WhatsApp payload reprocessing logic
+                            payload = dlq.payload if isinstance(dlq.payload, dict) else {}
+                            if payload.get("kind") == "delivery_reply":
+                                success = whatsapp_adapter.send_message(
+                                    to_phone=payload["recipient_phone"],
+                                    text=payload["reply_text"],
+                                    phone_number_id=payload["phone_number_id"],
+                                )
+                                if not success:
+                                    raise RuntimeError("Meta WhatsApp delivery retry failed")
                             dlq.is_resolved = True
                         elif dlq.provider == WebhookProvider.CUSTOM:
                             # Custom webhook / external lead reprocessing logic
@@ -131,6 +139,22 @@ def process_dlq_events():
                 except Exception as retry_err:
                     # שגיאה ברשומה ספציפית תבצע רולבק רק אליה, והלולאה תמשיך כרגיל
                     logger.error(f"Retry failed for DLQ ID {dlq.id}: {retry_err}")
+                    if dlq.retry_count >= 5:
+                        payload = dlq.payload if isinstance(dlq.payload, dict) else {}
+                        user_id = payload.get("user_id")
+                        if payload.get("kind") == "delivery_reply" and user_id:
+                            tenant_token = set_current_tenant_context(str(user_id))
+                            try:
+                                tenant = db.query(User).filter(User.id == user_id).first()
+                                if tenant and tenant.monthly_ai_messages > 0:
+                                    tenant.monthly_ai_messages -= 1
+                            finally:
+                                reset_current_tenant_context(tenant_token)
+                        dlq.is_resolved = True
+                        logger.warning(
+                            "WhatsApp delivery retry exhausted for DLQ ID %s",
+                            dlq.id,
+                        )
 
             # שמירת כל השינויים של הרשומות שהצליחו (ועדכון ה-retry_count של אלו שנכשלו)
             db.commit()
