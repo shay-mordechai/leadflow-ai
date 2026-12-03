@@ -324,3 +324,75 @@ def test_hitl_approval_atomic_race_condition():
 
     Base.metadata.drop_all(bind=engine)
     engine.dispose()
+
+
+def test_hitl_cross_tenant_decision_is_not_found():
+    """WF-13: A tenant cannot resolve another tenant's PendingApproval."""
+    from src.core.database.models import PendingApproval
+
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+
+    owner_id = uuid.uuid4()
+    outsider_id = uuid.uuid4()
+    lead_id = uuid.uuid4()
+    approval_id = uuid.uuid4()
+
+    db = session_factory()
+    owner = User(
+        id=owner_id,
+        name="Owner",
+        email="owner@example.com",
+        hashed_password="pw",
+        role=UserRole.CLIENT,
+    )
+    outsider = User(
+        id=outsider_id,
+        name="Outsider",
+        email="outsider@example.com",
+        hashed_password="pw",
+        role=UserRole.CLIENT,
+    )
+    lead = Lead(id=lead_id, user_id=owner_id, name="Private Lead", phone_number="+972501234567")
+    approval = PendingApproval(
+        id=approval_id,
+        user_id=owner_id,
+        lead_id=lead_id,
+        action_type="TEST",
+        draft_reply="Private draft",
+        status="PENDING",
+    )
+    db.add_all([owner, outsider, lead, approval])
+    db.commit()
+    db.close()
+
+    app = FastAPI()
+    app.include_router(leads_router.router, prefix="/api/v1/leads")
+    app.dependency_overrides[get_db] = lambda: session_factory()
+    app.dependency_overrides[get_current_user] = lambda: outsider
+
+    client = TestClient(app)
+    response = client.post(
+        f"/api/v1/leads/approvals/{approval_id}/decision",
+        json={"decision": "APPROVE"},
+    )
+
+    assert response.status_code == 404
+    assert "not found" in response.json()["detail"].lower()
+
+    db = session_factory()
+    try:
+        persisted = db.query(PendingApproval).filter(PendingApproval.id == approval_id).first()
+        assert persisted is not None
+        assert persisted.status == "PENDING"
+        assert persisted.user_id == owner_id
+    finally:
+        db.close()
+
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
