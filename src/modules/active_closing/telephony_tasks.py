@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
 import httpx
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from src.core.ai.whisper import (
@@ -15,7 +16,15 @@ from src.core.ai.whisper import (
     whisper_service,
 )
 from src.core.config import settings
-from src.core.database.models import CallAnalysis, Lead, Message, User
+from src.core.database.models import (
+    BusinessProfile,
+    CallAnalysis,
+    Lead,
+    LeadSource,
+    LeadStatus,
+    Message,
+    User,
+)
 from src.core.database.session import (
     SessionLocal,
     reset_current_tenant_context,
@@ -40,6 +49,79 @@ def _get_recording_auth(recording_url: str) -> tuple[str, str] | None:
     ):
         return (settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN)
     return None
+
+
+@celery_app.task(
+    name="src.modules.active_closing.telephony_tasks.dispatch_missed_call_recovery",
+    bind=True,
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    max_retries=3,
+)
+def dispatch_missed_call_recovery(
+    self,
+    tenant_id: str,
+    caller_number: str,
+    call_sid: str,
+) -> str:
+    """Upsert a missed-call lead and send its WhatsApp diagnostic Utility Template."""
+    db: Session = SessionLocal()
+    tenant_token = set_current_tenant_context(tenant_id)
+    try:
+        if db.bind is not None and db.bind.dialect.name == "postgresql":
+            db.execute(
+                text("SELECT set_config('app.current_tenant_id', :tid, true)"),
+                {"tid": str(tenant_id)},
+            )
+
+        lead = (
+            db.query(Lead)
+            .filter(Lead.user_id == tenant_id, Lead.phone_number == caller_number)
+            .first()
+        )
+        if lead is None:
+            lead = Lead(
+                user_id=tenant_id,
+                name=f"Caller {caller_number[-4:]}",
+                phone_number=caller_number,
+                source=LeadSource.TELEPHONY,
+                status=LeadStatus.NEW,
+            )
+            db.add(lead)
+        else:
+            lead.source = LeadSource.TELEPHONY
+
+        tenant = db.query(User).filter(User.id == tenant_id).first()
+        if tenant is None:
+            raise ValueError("Missed-call tenant was not found")
+        profile = db.query(BusinessProfile).filter(BusinessProfile.user_id == tenant_id).first()
+        db.commit()
+
+        lead_name = lead.name or "יקר/ה"
+        business_name = (
+            (profile.business_name if profile else None) or tenant.business_name or "העסק שלנו"
+        )
+        diagnostic_opener = lead.diagnostic_question or "מה רצית לברר? נשמח לעזור לך."
+        template_name = settings.WHATSAPP_DIAGNOSTIC_TEMPLATE or "pre_call_diagnosis_he"
+        sent = whatsapp_adapter.send_template_message(
+            to_phone=caller_number,
+            template_name=template_name,
+            language_code="he",
+            body_params=[lead_name, diagnostic_opener, business_name],
+            access_token=profile.meta_access_token if profile else None,
+        )
+        if not sent:
+            raise RuntimeError("Missed-call WhatsApp template delivery failed")
+
+        logger.info(
+            "Missed-call WhatsApp template sent for call_sid=%s, caller=%s",
+            call_sid,
+            mask_phone(caller_number),
+        )
+        return "Success"
+    finally:
+        reset_current_tenant_context(tenant_token)
+        db.close()
 
 
 @celery_app.task(name="process_post_call_recording", bind=True, max_retries=3)

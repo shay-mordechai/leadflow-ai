@@ -7,11 +7,20 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from src.core.config import settings
-from src.core.database.models import CallAnalysis, PendingApproval, PhoneNumber, PlanTier, User
+from src.core.database.models import (
+    CallAnalysis,
+    Lead,
+    LeadSource,
+    PendingApproval,
+    PhoneNumber,
+    PlanTier,
+    User,
+)
 from src.core.database.session import Base, SessionLocal, engine
 from src.core.security.hashing import get_hash
 from src.main import app
 from src.modules.active_closing.telephony_tasks import (
+    dispatch_missed_call_recovery,
     process_post_call_recording,
     send_post_call_whatsapp,
 )
@@ -145,6 +154,151 @@ def test_telephony_webhook_idempotency(client, telephony_setup, monkeypatch):
         assert response2.status_code == 200
         assert response2.json().get("deduplicated") == "true"
         assert mock_delay.call_count == 1
+
+
+@pytest.mark.parametrize("signature", [None, "invalid-signature"])
+def test_call_status_rejects_missing_or_invalid_signature(
+    client, telephony_setup, monkeypatch, signature
+):
+    monkeypatch.setattr(settings, "TWILIO_AUTH_TOKEN", "mock_auth_token_secret")
+    headers = {"X-Twilio-Signature": signature} if signature else {}
+    response = client.post(
+        "/api/v1/webhooks/telephony/call-status",
+        json={
+            "CallSid": "CA_call_status_unsigned",
+            "From": "+972501112233",
+            "To": "+972509998877",
+            "CallStatus": "no-answer",
+            "Direction": "inbound",
+        },
+        headers=headers,
+    )
+    assert response.status_code == 403
+
+
+def test_call_status_normalizes_and_deduplicates_by_call_sid(client, telephony_setup, monkeypatch):
+    monkeypatch.setattr(settings, "TWILIO_AUTH_TOKEN", "mock_auth_token_secret")
+    payload = {
+        "CallSid": "CA_missed_call_dedup",
+        "From": "050 111 2233",
+        "To": "+972509998877",
+        "CallStatus": "no-answer",
+        "Direction": "inbound",
+    }
+
+    with (
+        patch(
+            "src.modules.integrations.webhooks.telephony.validate_twilio_signature",
+            new=AsyncMock(return_value=True),
+        ),
+        patch(
+            "src.modules.integrations.webhooks.telephony.call_status_redis_client.set",
+            new=AsyncMock(side_effect=[True, None]),
+        ) as mock_set,
+        patch(
+            "src.modules.integrations.webhooks.telephony.dispatch_missed_call_recovery.apply_async"
+        ) as mock_dispatch,
+    ):
+        response1 = client.post(
+            "/api/v1/webhooks/telephony/call-status",
+            json=payload,
+            headers={"X-Twilio-Signature": "test-signature"},
+        )
+        response2 = client.post(
+            "/api/v1/webhooks/telephony/call-status",
+            json=payload,
+            headers={"X-Twilio-Signature": "test-signature"},
+        )
+
+    assert response1.status_code == 200
+    assert response2.status_code == 200
+    assert response2.json()["deduplicated"] == "true"
+    assert mock_set.call_args_list[0].args == (
+        "webhook:idempotency:telephony:call-status:CA_missed_call_dedup",
+        "1",
+    )
+    assert mock_set.call_args_list[0].kwargs == {"ex": 86400, "nx": True}
+    mock_dispatch.assert_called_once_with(
+        args=[
+            str(telephony_setup[0].id),
+            "+972501112233",
+            "CA_missed_call_dedup",
+        ],
+        queue="realtime_chat",
+        priority=0,
+    )
+
+
+@pytest.mark.parametrize(
+    ("call_status", "should_dispatch"),
+    [
+        ("no-answer", True),
+        ("busy", True),
+        ("canceled", True),
+        ("completed", False),
+    ],
+)
+def test_call_status_dispatches_only_unanswered_inbound_calls(
+    client, telephony_setup, monkeypatch, call_status, should_dispatch
+):
+    monkeypatch.setattr(settings, "TWILIO_AUTH_TOKEN", "mock_auth_token_secret")
+    with (
+        patch(
+            "src.modules.integrations.webhooks.telephony.validate_twilio_signature",
+            new=AsyncMock(return_value=True),
+        ),
+        patch(
+            "src.modules.integrations.webhooks.telephony.call_status_redis_client.set",
+            new=AsyncMock(return_value=True),
+        ),
+        patch(
+            "src.modules.integrations.webhooks.telephony.dispatch_missed_call_recovery.apply_async"
+        ) as mock_dispatch,
+    ):
+        response = client.post(
+            "/api/v1/webhooks/telephony/call-status",
+            json={
+                "CallSid": f"CA_status_{call_status}",
+                "From": "+972501112233",
+                "To": "+972509998877",
+                "CallStatus": call_status,
+                "Direction": "inbound",
+            },
+            headers={"X-Twilio-Signature": "test-signature"},
+        )
+
+    assert response.status_code == 200
+    assert mock_dispatch.called is should_dispatch
+
+
+def test_missed_call_task_upserts_telephony_lead_and_sends_template(db_session, telephony_setup):
+    user, _ = telephony_setup
+    db_session.rollback()
+
+    with patch(
+        "src.modules.active_closing.telephony_tasks.whatsapp_adapter.send_template_message",
+        return_value=True,
+    ) as mock_send:
+        result = dispatch_missed_call_recovery.run(
+            tenant_id=str(user.id),
+            caller_number="+972501112233",
+            call_sid="CA_task_missed_call",
+        )
+
+    lead = (
+        db_session.query(Lead)
+        .filter(Lead.user_id == user.id, Lead.phone_number == "+972501112233")
+        .one()
+    )
+    assert result == "Success"
+    assert lead.source == LeadSource.TELEPHONY
+    mock_send.assert_called_once_with(
+        to_phone="+972501112233",
+        template_name=settings.WHATSAPP_DIAGNOSTIC_TEMPLATE,
+        language_code="he",
+        body_params=["Caller 2233", "מה רצית לברר? נשמח לעזור לך.", "Telephony Clinic"],
+        access_token=None,
+    )
 
 
 @pytest.mark.asyncio
