@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from src.core.config import settings
-from src.core.database.models import CallAnalysis, PendingApproval, PhoneNumber, User
+from src.core.database.models import CallAnalysis, PendingApproval, PhoneNumber, PlanTier, User
 from src.core.database.session import SessionLocal
 from src.core.security.hashing import get_hash
 from src.main import app
@@ -61,6 +61,7 @@ def telephony_setup(db_session):
         name="Telephony Owner",
         business_name="Telephony Clinic",
         business_type="clinic",
+        plan_tier=PlanTier.PRO,
     )
     db_session.add(user)
     db_session.commit()

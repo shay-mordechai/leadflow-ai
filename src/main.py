@@ -29,6 +29,10 @@ from pythonjsonlogger.json import JsonFormatter
 from src.core.config import settings
 from src.core.database.session import async_engine, engine, get_db, verify_db_connection
 from src.core.middleware.request_limits import RequestBodyLimitMiddleware
+from src.core.security.plan_entitlements import (
+    PremiumQuotaExceeded,
+    premium_quota_exceeded_response,
+)
 from src.core.task_registry import retain_task
 from src.modules.fast_response import knowledge_router, leads_router
 
@@ -161,6 +165,11 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 # ==============================================================================
 # 🚨 GLOBAL EXCEPTION HANDLER
 # ==============================================================================
+@app.exception_handler(PremiumQuotaExceeded)
+async def premium_quota_exceeded_handler(request: Request, exc: PremiumQuotaExceeded):
+    return await premium_quota_exceeded_response(request, exc)
+
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     if getattr(settings, "SENTRY_DSN", None):

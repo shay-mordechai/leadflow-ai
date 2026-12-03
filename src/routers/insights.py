@@ -6,9 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from src.core.config.policy import get_plan_entitlements
 from src.core.database.models import KnowledgeDocument, Lead, LeadStatus, PendingApproval, User
 from src.core.database.session import get_db
 from src.core.security.dependencies import get_current_user
+from src.core.security.plan_entitlements import PremiumQuotaExceeded, require_plan_entitlement
 from src.modules.fast_response.marketing.strategy import (
     build_virtual_cmo_recommendations,
     update_strategy_weights,
@@ -30,6 +32,12 @@ async def get_virtual_cmo_insights(
     Enforces strict multi-tenant isolation by filtering exclusively by current_user.id.
     """
     try:
+        entitlement = require_plan_entitlement(
+            str(current_user.id), current_user.plan_tier, "marketing_advisor"
+        )
+        teaser_mode = (
+            get_plan_entitlements(current_user.plan_tier)["marketing_advisor_mode"] == "teaser"
+        )
         six_months_ago = datetime.now(UTC) - timedelta(days=180)
 
         # 1. Fast SQL count for total 6-month leads
@@ -43,7 +51,7 @@ async def get_virtual_cmo_insights(
         ) or 0
 
         if total_leads == 0:
-            return {
+            report = {
                 "status": "success",
                 "period": "Last 6 Months",
                 "total_leads_analyzed": 0,
@@ -53,6 +61,9 @@ async def get_virtual_cmo_insights(
                 ],
                 "trending_services": [],
             }
+            if entitlement.remaining_premium_tastes is not None:
+                report["remaining_premium_tastes"] = entitlement.remaining_premium_tastes
+            return report
 
         # 2. Bounded projection query (max 500 leads)
         leads_query = (
@@ -101,16 +112,21 @@ async def get_virtual_cmo_insights(
 
         logger.info(f"📊 Virtual CMO report generated successfully for Tenant {current_user.email}")
 
-        return {
+        report = {
             "status": "success",
             "period": "Last 6 Months",
             "total_leads_analyzed": total_leads,
             "qualified_leads": qualified_leads,
             "conversion_rate_percentage": conversion_rate,
             "trending_services": trending_services,
-            "recommendations": recommendations,
+            "recommendations": recommendations[:1] if teaser_mode else recommendations,
         }
+        if entitlement.remaining_premium_tastes is not None:
+            report["remaining_premium_tastes"] = entitlement.remaining_premium_tastes
+        return report
 
+    except PremiumQuotaExceeded:
+        raise
     except Exception as e:
         logger.error(f"Failed to generate marketing insights report: {e!s}")
         raise HTTPException(

@@ -121,9 +121,9 @@ Verify with:
 ruff check src tests
 ./scripts/verify_harness.sh
 ```
-DONE!)
+DONE!
 
----
+---************
 ### Global Guardrails
 - Preserve Modular Monolith boundaries (`src/core/` vs. `src/modules/`).
 - Enforce PostgreSQL `FORCE ROW LEVEL SECURITY` (`SET LOCAL app.current_tenant_id`) on every tenant table and query.

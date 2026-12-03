@@ -7,8 +7,9 @@ from sqlalchemy.orm import Session
 from src.core.ai.engine import ai_engine
 from src.core.ai.rag.retriever import retrieve_relevant_chunks
 from src.core.config import settings
-from src.core.database.models import CallAnalysis, Lead, LeadSource, PendingApproval
+from src.core.database.models import CallAnalysis, Lead, LeadSource, PendingApproval, User
 from src.core.database.session import reset_current_tenant_context, set_current_tenant_context
+from src.core.security.plan_entitlements import require_plan_entitlement
 
 logger = logging.getLogger("CallCopilotService")
 
@@ -17,6 +18,32 @@ class CallCopilotService:
     """Reusable service for telephony post-call analysis and real-time call copilot."""
 
     async def analyze_and_route_call(
+        self,
+        db: Session,
+        tenant_id: str,
+        call_sid: str,
+        from_number: str,
+        to_number: str,
+        transcript: str,
+    ) -> CallAnalysis:
+        tenant_token = set_current_tenant_context(tenant_id)
+        try:
+            if db.bind is not None and db.bind.dialect.name == "postgresql":
+                db.execute(
+                    text("SELECT set_config('app.current_tenant_id', :tid, true)"),
+                    {"tid": str(tenant_id)},
+                )
+            tenant = db.query(User).filter(User.id == tenant_id).first()
+            if tenant is None:
+                raise ValueError("Tenant not found")
+            require_plan_entitlement(tenant_id, tenant.plan_tier, "call_analysis")
+            return await self._analyze_and_route_call_in_tenant_context(
+                db, tenant_id, call_sid, from_number, to_number, transcript
+            )
+        finally:
+            reset_current_tenant_context(tenant_token)
+
+    async def _analyze_and_route_call_in_tenant_context(
         self,
         db: Session,
         tenant_id: str,
@@ -93,7 +120,6 @@ Business Knowledge Context:
             diagnostic_qs = ["כיצד נוכל לסייע לך בהמשך?"]
             unresolved = None
 
-        tenant_token = set_current_tenant_context(tenant_id)
         try:
             if db.bind is not None and db.bind.dialect.name == "postgresql":
                 db.execute(
@@ -206,8 +232,6 @@ Business Knowledge Context:
             db.rollback()
             logger.error(f"🔥 Error persisting call analysis and routing: {exc}")
             raise
-        finally:
-            reset_current_tenant_context(tenant_token)
 
 
 call_copilot_service = CallCopilotService()

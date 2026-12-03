@@ -22,6 +22,7 @@ from src.core.database.session import (
     set_current_tenant_context,
 )
 from src.core.security.pii import mask_phone
+from src.core.security.plan_entitlements import PremiumQuotaExceeded
 from src.modules.active_closing.call_copilot_service import call_copilot_service
 from src.modules.integrations.adapters.whatsapp import whatsapp_adapter
 from src.worker import celery_app
@@ -102,9 +103,9 @@ def process_post_call_recording(
         asyncio.run(_run_pipeline())
         return "Success"
 
-    except ValueError as exc:
+    except (ValueError, PremiumQuotaExceeded) as exc:
         # Non-transient validation or security error; do not retry.
-        logger.error("Aborting post-call task for call_sid=%s: %s", call_sid, exc)
+        logger.info("Aborting post-call task for call_sid=%s (%s)", call_sid, type(exc).__name__)
         return "Aborted"
 
     except Exception as exc:
