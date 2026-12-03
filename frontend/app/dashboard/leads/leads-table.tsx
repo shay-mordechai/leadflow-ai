@@ -2,11 +2,12 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Search, Phone, Mail, FileText, ChevronDown, Copy } from "lucide-react";
 import toast from "react-hot-toast"; // Added toast import for UX improvements
 
 interface Lead {
-    id: number; // Backend returns numeric ID
+    id: string;
     name: string;
     phone_number: string;
     email?: string;
@@ -18,7 +19,11 @@ interface Lead {
 
 export default function LeadsTable({ initialLeads }: { initialLeads: Lead[] }) {
     const [searchTerm, setSearchTerm] = useState("");
-    const [expandedLeadId, setExpandedLeadId] = useState<number | null>(null); // Match ID type (התאמת סוג המזהה)
+    const [expandedLeadId, setExpandedLeadId] = useState<string | null>(null);
+    const [briefs, setBriefs] = useState<Record<string, Record<string, string>>>({});
+    const [remainingTastes, setRemainingTastes] = useState<number | null>(null);
+    const [loadingBriefId, setLoadingBriefId] = useState<string | null>(null);
+    const router = useRouter();
 
     // Simple client-side search filtering
     const filteredLeads = initialLeads.filter((lead) =>
@@ -26,8 +31,33 @@ export default function LeadsTable({ initialLeads }: { initialLeads: Lead[] }) {
         lead.phone_number.includes(searchTerm)
     );
 
-    const toggleExpand = (id: number) => {
+    const toggleExpand = (id: string) => {
         setExpandedLeadId(expandedLeadId === id ? null : id);
+    };
+
+    const handleGenerateBrief = async (leadId: string) => {
+        setLoadingBriefId(leadId);
+        try {
+            const res = await fetch(`/api/v1/leads/${leadId}/pre-call-brief`, {
+                credentials: "include",
+            });
+            const data = await res.json();
+            if (res.status === 402 && data.upgrade_required) {
+                toast.error("מכסת התובנות החודשית הסתיימה. שדרגו לחבילת Premium.");
+                router.push("/dashboard/billing");
+                return;
+            }
+            if (!res.ok) throw new Error(data.detail || "יצירת תקציר השיחה נכשלה.");
+
+            setBriefs((current) => ({ ...current, [leadId]: data }));
+            if (typeof data.remaining_premium_tastes === "number") {
+                setRemainingTastes(data.remaining_premium_tastes);
+            }
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "שגיאת תקשורת עם השרת.");
+        } finally {
+            setLoadingBriefId(null);
+        }
     };
 
     // UX Touch: Click to copy lead information
@@ -117,6 +147,28 @@ export default function LeadsTable({ initialLeads }: { initialLeads: Lead[] }) {
                             {/* Expanded Details Section */}
                             {expandedLeadId === lead.id && (
                                 <div className="px-4 pb-4 pt-2 bg-slate-50/50 border-t border-slate-50">
+                                    <div className="mb-4 flex flex-wrap items-center gap-3">
+                                        <button
+                                            type="button"
+                                            onClick={() => handleGenerateBrief(lead.id)}
+                                            disabled={loadingBriefId === lead.id}
+                                            className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
+                                        >
+                                            {loadingBriefId === lead.id ? "מכין תקציר..." : "הפקת תקציר לפני שיחה"}
+                                        </button>
+                                        {remainingTastes !== null && (
+                                            <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800">
+                                                נותרו {remainingTastes} תובנות Premium החודש
+                                            </span>
+                                        )}
+                                    </div>
+                                    {briefs[lead.id] && (
+                                        <div className="mb-4 space-y-1 rounded-lg border border-blue-100 bg-white p-3 text-sm text-slate-700">
+                                            <p>{briefs[lead.id].core_pain}</p>
+                                            <p>{briefs[lead.id].diagnostic_insight}</p>
+                                            <p className="font-semibold">{briefs[lead.id].opening_sentence}</p>
+                                        </div>
+                                    )}
                                     <div className="grid grid-cols-2 gap-4 text-sm">
                                         <div className="space-y-3">
                                             <div 

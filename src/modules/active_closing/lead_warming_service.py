@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 from src.core.ai.engine import ai_engine
 from src.core.ai.rag.retriever import retrieve_relevant_chunks
 from src.core.config import settings
-from src.core.database.models import BusinessProfile, Lead
+from src.core.database.models import BusinessProfile, Lead, User
 from src.core.database.session import reset_current_tenant_context, set_current_tenant_context
+from src.core.security.plan_entitlements import require_plan_entitlement
 from src.modules.integrations.adapters.whatsapp import whatsapp_adapter
 
 logger = logging.getLogger("LeadWarmingService")
@@ -38,6 +39,10 @@ async def generate_micro_diagnosis_question_async(
         lead = db.get(Lead, lead_id)
         if not lead or str(lead.user_id) != tenant_id:
             raise ValueError("Lead not found or unauthorized")
+        tenant = db.query(User).filter(User.id == tenant_id).first()
+        if tenant is None:
+            raise ValueError("Tenant not found")
+        require_plan_entitlement(tenant_id, tenant.plan_tier, "lead_warming")
 
         profile = db.scalar(
             select(BusinessProfile).where(BusinessProfile.user_id == tenant_id).limit(1)
@@ -147,6 +152,10 @@ async def generate_pre_call_brief(db: Session, tenant_id: str, lead_id: str) -> 
         lead = db.get(Lead, lead_id)
         if not lead or str(lead.user_id) != tenant_id:
             raise ValueError("Lead not found or unauthorized")
+        tenant = db.query(User).filter(User.id == tenant_id).first()
+        if tenant is None:
+            raise ValueError("Tenant not found")
+        entitlement = require_plan_entitlement(tenant_id, tenant.plan_tier, "pre_call_brief")
 
         messages = lead.messages or []
         msg_history = "\n".join([f"{m.sender_type}: {m.content}" for m in messages[-10:]])
@@ -192,7 +201,7 @@ Output ONLY a JSON dictionary with keys:
             )
             res_dict = {}
 
-        return {
+        brief = {
             "lead_id": str(lead.id),
             "lead_name": lead.name,
             "core_pain": res_dict.get("core_pain")
@@ -203,6 +212,9 @@ Output ONLY a JSON dictionary with keys:
             "opening_sentence": res_dict.get("opening_sentence")
             or f"היי {lead.name}, ראיתי שהתעניינת בשירות שלנו, בוא נבין יחד מה בדיוק חשוב לך.",
         }
+        if entitlement.remaining_premium_tastes is not None:
+            brief["remaining_premium_tastes"] = entitlement.remaining_premium_tastes
+        return brief
     finally:
         reset_current_tenant_context(tenant_token)
 

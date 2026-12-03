@@ -10,6 +10,7 @@ import bleach
 from celery import shared_task
 
 from src.core.ai.engine import ai_engine
+from src.core.config.policy import get_plan_entitlements
 from src.core.database.models import (
     AuditLog,
     BusinessProfile,
@@ -29,6 +30,7 @@ from src.core.database.session import (
     reset_current_tenant_context,
     set_current_tenant_context,
 )
+from src.core.security.plan_entitlements import PremiumQuotaExceeded, require_plan_entitlement
 from src.modules.fast_response.marketing.content_discovery import (
     BrandDNA,
     discover_content_candidates,
@@ -182,6 +184,17 @@ def analyze_tenant_marketing(tenant_id: str) -> dict[str, Any]:
 
             # Retrieve tenant business profile & RAG knowledge chunks (business_facts + approved marketing_inspiration)
             tenant_user = db.query(User).filter(User.id == parsed_uuid).first()
+            if tenant_user is None:
+                return {"status": "skipped", "reason": "Tenant not found"}
+            if get_plan_entitlements(tenant_user.plan_tier)["marketing_advisor_mode"] != "full":
+                return {
+                    "status": "upgrade_required",
+                    "tenant_id": tenant_id,
+                    "remaining_premium_tastes": 0,
+                }
+            entitlement = require_plan_entitlement(
+                str(parsed_uuid), tenant_user.plan_tier, "marketing_advisor"
+            )
             profile = (
                 db.query(BusinessProfile).filter(BusinessProfile.user_id == parsed_uuid).first()
             )
@@ -299,7 +312,16 @@ def analyze_tenant_marketing(tenant_id: str) -> dict[str, Any]:
                 "Successfully analyzed marketing metrics & RAG content for tenant %s", tenant_id
             )
             deliver_marketing_digest.delay(str(parsed_uuid), digest_text, metrics)
-            return {"status": "analyzed", "tenant_id": tenant_id, "metrics": metrics}
+            result = {"status": "analyzed", "tenant_id": tenant_id, "metrics": metrics}
+            if entitlement.remaining_premium_tastes is not None:
+                result["remaining_premium_tastes"] = entitlement.remaining_premium_tastes
+            return result
+    except PremiumQuotaExceeded:
+        return {
+            "status": "upgrade_required",
+            "tenant_id": tenant_id,
+            "remaining_premium_tastes": 0,
+        }
     except Exception as exc:
         logger.error("Error analyzing tenant marketing for %s: %s", tenant_id, exc)
         raise
@@ -419,6 +441,15 @@ def discover_tenant_content(tenant_id: str) -> dict[str, Any]:
             )
             if not tenant_user or not profile:
                 return {"status": "skipped", "reason": "Missing user or business profile"}
+
+            entitlements = get_plan_entitlements(tenant_user.plan_tier)
+            if entitlements["marketing_advisor_mode"] != "full":
+                return {
+                    "status": "upgrade_required",
+                    "tenant_id": tenant_id,
+                    "remaining_premium_tastes": 0,
+                }
+            require_plan_entitlement(str(parsed_uuid), tenant_user.plan_tier, "marketing_advisor")
 
             brand = _build_brand_dna(tenant_user, profile)
             saved_keywords = (

@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from src.core.database.models import Appointment, CallAnalysis, Lead, User
+from src.core.database.models import Appointment, CallAnalysis, Lead, PlanTier, User
 from src.core.database.session import (
     SessionLocal,
     reset_current_tenant_context,
@@ -63,6 +63,7 @@ def lifecycle_setup(db_session):
         name="Lifecycle Owner",
         business_name="Consulting Pro",
         business_type="consulting",
+        plan_tier=PlanTier.PRO,
     )
     db_session.add(user)
     db_session.commit()
