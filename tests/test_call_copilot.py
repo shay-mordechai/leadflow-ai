@@ -8,7 +8,7 @@ from sqlalchemy import text
 
 from src.core.config import settings
 from src.core.database.models import CallAnalysis, PendingApproval, PhoneNumber, PlanTier, User
-from src.core.database.session import SessionLocal
+from src.core.database.session import Base, SessionLocal, engine
 from src.core.security.hashing import get_hash
 from src.main import app
 from src.modules.active_closing.telephony_tasks import (
@@ -20,6 +20,9 @@ from src.modules.active_closing.telephony_tasks import (
 @pytest.fixture
 def db_session():
     """Provide a database session and clean up test records after each test."""
+    if engine.dialect.name == "sqlite":
+        Base.metadata.create_all(bind=engine)
+
     session = SessionLocal()
     try:
         yield session

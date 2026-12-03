@@ -5,8 +5,8 @@
 - **Overall Pass Rate:** 100.0%
 
 ## Performance & Latency Metrics
-- **P50 Latency:** 0.06 ms
-- **P95 Latency:** 0.06 ms
+- **P50 Latency:** 0.14 ms
+- **P95 Latency:** 0.10 ms
 - **Average Token Footprint per Turn:** 154.0 tokens
 - **Total Estimated Cost for Run:** $0.000315 USD
 

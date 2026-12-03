@@ -8,7 +8,9 @@ from sqlalchemy import text
 
 from src.core.database.models import Appointment, CallAnalysis, Lead, PlanTier, User
 from src.core.database.session import (
+    Base,
     SessionLocal,
+    engine,
     reset_current_tenant_context,
     set_current_tenant_context,
 )
@@ -28,6 +30,9 @@ from src.modules.active_closing.lead_warming_service import (
 
 @pytest.fixture
 def db_session():
+    if engine.dialect.name == "sqlite":
+        Base.metadata.create_all(bind=engine)
+
     session = SessionLocal()
     try:
         yield session
