@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger("Configuration")
@@ -81,7 +81,8 @@ class Settings(BaseSettings):
     # --- External AI APIs ---
     OPENAI_API_KEY: str = ""
     GOOGLE_API_KEY: str = ""
-    TAVILY_API_KEY: str = ""
+    TAVILY_API_KEY: SecretStr | None = None
+    TAVILY_TIMEOUT_SECONDS: float = 8.0
     BRAVE_SEARCH_API_KEY: str = ""
 
     # --- Telephony Providers ---

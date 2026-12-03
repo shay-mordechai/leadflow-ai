@@ -85,7 +85,7 @@ ruff check src tests
 pytest tests/security/test_marketing_advisor_worker.py -v
 ./scripts/verify_harness.sh
 ```
-DONE!)
+DONE!
 
 ---
 ### Global Guardrails
