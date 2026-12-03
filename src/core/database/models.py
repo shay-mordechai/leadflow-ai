@@ -57,6 +57,7 @@ class LeadSource(str, enum.Enum):
     MANUAL = "MANUAL"
     LANDING_PAGE = "LANDING_PAGE"
     SOCIAL_CAMPAIGN = "SOCIAL_CAMPAIGN"
+    TELEPHONY = "TELEPHONY"
 
 
 class LeadStatus(str, enum.Enum):
