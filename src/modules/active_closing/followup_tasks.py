@@ -51,7 +51,7 @@ def get_db():
         db.close()
 
 
-@shared_task(name="src.tasks.followup_tasks.process_smart_followups")
+@shared_task(name="src.modules.active_closing.followup_tasks.process_smart_followups")
 def process_smart_followups():
     """
     Scans for 'IN_PROGRESS' leads that haven't been contacted in 24 hours
@@ -86,7 +86,7 @@ def process_smart_followups():
             raise  # מאפשר ל-Celery לדעת שהמשימה נכשלה
 
 
-@shared_task(name="src.tasks.followup_tasks.process_dlq_events")
+@shared_task(name="src.modules.active_closing.followup_tasks.process_dlq_events")
 def process_dlq_events():
     """
     The Dead Letter Queue Replayer.
@@ -165,7 +165,11 @@ def process_dlq_events():
             raise
 
 
-@shared_task(name="src.tasks.followup_tasks.send_post_call_value_drop", bind=True, max_retries=1)
+@shared_task(
+    name="src.modules.active_closing.followup_tasks.send_post_call_value_drop",
+    bind=True,
+    max_retries=1,
+)
 def send_post_call_value_drop(self, tenant_id: str, call_analysis_id: str) -> str:
     """
     24-hour post-call RAG value-drop task.
@@ -252,7 +256,9 @@ def send_post_call_value_drop(self, tenant_id: str, call_analysis_id: str) -> st
         db.close()
 
 
-@shared_task(name="src.tasks.followup_tasks.send_personalized_appointment_reminders")
+@shared_task(
+    name="src.modules.active_closing.followup_tasks.send_personalized_appointment_reminders"
+)
 def send_personalized_appointment_reminders() -> str:
     """
     Celery Beat task running every 30 mins to send ~24h anti-no-show personalized reminders.
@@ -349,7 +355,7 @@ def send_personalized_appointment_reminders() -> str:
         db.close()
 
 
-@shared_task(name="src.tasks.followup_tasks.trigger_pre_call_micro_diagnosis")
+@shared_task(name="src.modules.active_closing.followup_tasks.trigger_pre_call_micro_diagnosis")
 def trigger_pre_call_micro_diagnosis_task(tenant_id: str, lead_id: str) -> bool:
     """
     Celery task to trigger pre-call micro-diagnosis for a newly captured lead.

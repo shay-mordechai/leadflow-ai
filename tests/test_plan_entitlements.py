@@ -97,3 +97,29 @@ def test_marketing_teaser_is_a_single_lifetime_taste(fake_redis):
     assert first.allowed and first.remaining_premium_tastes == 0
     assert not second.allowed
     assert ":lifetime:marketing_advisor" in fake_redis.keys[0]
+
+
+def test_basic_call_copilot_allows_two_monthly_analyses_then_exhausts(fake_redis):
+    results = [consume_plan_entitlement("tenant-a", "STARTER", "call_analysis") for _ in range(2)]
+
+    assert [result.remaining_premium_tastes for result in results] == [1, 0]
+    with pytest.raises(PremiumQuotaExceeded):
+        require_plan_entitlement("tenant-a", "STARTER", "call_analysis")
+
+
+def test_basic_lead_warming_is_locked_without_consuming_counter(fake_redis):
+    with pytest.raises(PremiumQuotaExceeded) as error:
+        require_plan_entitlement("tenant-a", "STARTER", "lead_warming")
+
+    assert error.value.status_code == 402
+    assert fake_redis.calls == 0
+
+
+def test_basic_taste_limits_are_isolated_per_tenant_and_feature(fake_redis):
+    assert consume_plan_entitlement("tenant-a", "STARTER", "call_analysis").allowed
+    assert consume_plan_entitlement("tenant-a", "STARTER", "call_analysis").allowed
+    assert consume_plan_entitlement("tenant-b", "STARTER", "call_analysis").allowed
+
+    keys = fake_redis.keys
+    assert any("plan-entitlement:tenant-a:" in key and ":call_analysis" in key for key in keys)
+    assert any("plan-entitlement:tenant-b:" in key and ":call_analysis" in key for key in keys)

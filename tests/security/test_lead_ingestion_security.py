@@ -131,7 +131,9 @@ def test_valid_landing_page_lead_creates_isolated_lead(mocker):
     assert lead.name == "Sara Levi"
     mock_send_task.assert_called_once()
     send_task_args, send_task_kwargs = mock_send_task.call_args
-    assert send_task_args[0] == "src.tasks.followup_tasks.trigger_pre_call_micro_diagnosis"
+    assert send_task_args[0] == (
+        "src.modules.active_closing.followup_tasks.trigger_pre_call_micro_diagnosis"
+    )
     assert send_task_args[1] == (str(tenant_id), str(lead.id))
     db.close()
 

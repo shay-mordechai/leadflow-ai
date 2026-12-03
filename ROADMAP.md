@@ -194,6 +194,7 @@ The primary risks at launch are **external regulatory bottlenecks** and **operat
   - *Platform Track (Runtime):* Standardize internal and third-party agent integrations behind a **Tenant-Scoped MCP Client/Server Gateway**—migrating `qualify_lead`, `check_calendar_availability`, `propose_appointment_booking`, and future CRM/Calendar connectors (Google Calendar, HubSpot, Morning) to MCP tools with mandatory `tenant_id` context injection, SSRF egress allowlisting, and automatic **HITL `PendingApproval` interception** on mutating (write) tool calls.
 
 ### 📌 Active Backlog (Next Sprints)
+- [x] **QA Workflow Coverage Audit:** Cross-checked roadmap/matrix workflows, stale Celery module paths, SQLite-compatible negative coverage, and focused quota/HITL gaps in `tests/`.
 - [ ] **Tavily Integration (`marketing_advisor.py` & Onboarding):** Complete SSRF-safe adapter, XML prompt-injection tests, and weekly market-research scheduling.
 - [ ] **Tiered Packaging (`Basic` vs. `Premium` + Taste Quotas):** Implement `PLAN_ENTITLEMENTS` and Next.js upgrade triggers.
 - [ ] **HITL State Machine Upgrade:** Extend `PendingApproval` into a full suspend/resume execution state machine across `worker-reader` and `worker-writer`.
