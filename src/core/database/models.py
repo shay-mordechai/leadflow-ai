@@ -664,6 +664,25 @@ class ContentSuggestion(Base):
     ingested_document = relationship("KnowledgeDocument")
 
 
+class MarketingReportCache(Base):
+    """Latest pre-computed Virtual CMO report for one tenant."""
+
+    __tablename__ = "marketing_report_cache"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            name="uq_marketing_report_cache_user_id",
+        ),
+    )
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    user_id = Column(GUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    report = Column(JSON, nullable=False)
+    generated_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    user = relationship("User")
+
+
 class LLMUsageLog(Base):
     """
     Per-request FinOps telemetry for Gemini token consumption and estimated cost per tenant.

@@ -18,6 +18,7 @@ from src.core.database.models import (
     KnowledgeChunk,
     Lead,
     LeadStatus,
+    MarketingReportCache,
     MeetingSession,
     Message,
     SubscriptionStatus,
@@ -39,6 +40,7 @@ from src.modules.fast_response.marketing.content_discovery import (
 )
 from src.modules.fast_response.marketing.strategy import (
     build_fallback_weekly_digest,
+    build_virtual_cmo_recommendations,
     build_weekly_digest_prompt,
     build_whatsapp_discovery_preview,
 )
@@ -94,6 +96,170 @@ def _build_brand_dna(tenant_user: User | None, profile: BusinessProfile | None) 
         ),
         ai_tone=(profile.ai_tone if profile and profile.ai_tone else "Professional"),
     )
+
+
+@shared_task(name="src.modules.fast_response.marketing_advisor.dispatch_weekly_marketing_reports")
+def dispatch_weekly_marketing_reports() -> dict[str, Any]:
+    """Dispatch one pre-computed six-month marketing report task per active tenant."""
+    dispatched_tenants: list[str] = []
+    with ReadOnlySessionLocal() as db:
+        active_users = (
+            db.query(User.id)
+            .filter(
+                User.is_active.is_(True),
+                User.subscription_status.in_([SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL]),
+            )
+            .all()
+        )
+        for (user_id,) in active_users:
+            tenant_id = str(user_id)
+            precompute_tenant_marketing_report.delay(tenant_id)
+            dispatched_tenants.append(tenant_id)
+    return {
+        "status": "success",
+        "dispatched_count": len(dispatched_tenants),
+        "tenants": dispatched_tenants,
+    }
+
+
+@shared_task(name="src.modules.fast_response.marketing_advisor.precompute_tenant_marketing_report")
+def precompute_tenant_marketing_report(tenant_id: str) -> dict[str, Any]:
+    """Aggregate six months of tenant leads and competitor research, then persist the latest report."""
+    try:
+        parsed_uuid = uuid.UUID(str(tenant_id))
+    except (ValueError, TypeError) as exc:
+        logger.error("Invalid tenant_id format supplied to marketing report: %s", exc)
+        return {"status": "error", "reason": "Invalid tenant UUID"}
+
+    tenant_token = set_current_tenant_context(str(parsed_uuid))
+    try:
+        with SessionLocal() as db:
+            tenant_user = db.query(User).filter(User.id == parsed_uuid).first()
+            if tenant_user is None:
+                return {"status": "skipped", "reason": "Tenant not found"}
+
+            six_months_ago = datetime.now(UTC) - timedelta(days=180)
+            total_leads = (
+                db.query(Lead)
+                .filter(
+                    Lead.user_id == parsed_uuid,
+                    Lead.created_at >= six_months_ago,
+                )
+                .count()
+            )
+
+            leads = (
+                db.query(Lead.transcription_summary, Lead.status, Lead.ai_rating)
+                .filter(
+                    Lead.user_id == parsed_uuid,
+                    Lead.created_at >= six_months_ago,
+                )
+                .order_by(Lead.created_at.desc())
+                .limit(500)
+                .all()
+            )
+            qualified_leads = sum(
+                1 for lead in leads if lead.status == LeadStatus.QUALIFIED or lead.ai_rating == 1
+            )
+            conversion_rate = round((qualified_leads / len(leads)) * 100, 1) if leads else 0.0
+
+            service_mentions: dict[str, int] = {}
+            for lead in leads:
+                summary = (lead.transcription_summary or "").lower()
+                if "מחיר" in summary or "עלות" in summary:
+                    service_mentions["שאלות מחיר ותקציב"] = (
+                        service_mentions.get("שאלות מחיר ותקציב", 0) + 1
+                    )
+                if "פגישה" in summary or "ייעוץ" in summary:
+                    service_mentions["בקשות לפגישת ייעוץ"] = (
+                        service_mentions.get("בקשות לפגישת ייעוץ", 0) + 1
+                    )
+                if "דחוף" in summary or "מהר" in summary:
+                    service_mentions["פניות בדחיפות גבוהה"] = (
+                        service_mentions.get("פניות בדחיפות גבוהה", 0) + 1
+                    )
+
+            trending_services = [
+                {"topic": topic, "mentions": mentions}
+                for topic, mentions in sorted(
+                    service_mentions.items(),
+                    key=lambda item: item[1],
+                    reverse=True,
+                )
+            ]
+            recommendations = build_virtual_cmo_recommendations(
+                conversion_rate=conversion_rate,
+                price_mentions=service_mentions.get("שאלות מחיר ותקציב", 0),
+                total_leads=total_leads,
+            )
+
+            profile = (
+                db.query(BusinessProfile).filter(BusinessProfile.user_id == parsed_uuid).first()
+            )
+            brand = _build_brand_dna(tenant_user, profile)
+            market_query = " ".join(
+                part
+                for part in (
+                    _sanitize_untrusted_text(brand.business_type, 80),
+                    _sanitize_untrusted_text(profile.location_service_area, 120) if profile else "",
+                    "market research competitors",
+                )
+                if part
+            )
+            competitor_research: list[dict[str, str]] = []
+            try:
+                competitor_research = asyncio.run(search_market_research(market_query))
+            except Exception as research_exc:
+                logger.warning(
+                    "Competitor benchmarking unavailable for tenant %s: %s",
+                    tenant_id,
+                    type(research_exc).__name__,
+                )
+
+            report = {
+                "status": "success",
+                "period": "Last 6 Months",
+                "total_leads_analyzed": total_leads,
+                "qualified_leads": qualified_leads,
+                "conversion_rate_percentage": conversion_rate,
+                "trending_services": trending_services,
+                "recommendations": recommendations,
+                "competitor_benchmarking": [
+                    {
+                        "title": item.get("title", ""),
+                        "url": item.get("url", ""),
+                        "content": bleach.clean(
+                            item.get("content", ""),
+                            tags=[],
+                            attributes={},
+                            strip=True,
+                        )[:600],
+                    }
+                    for item in competitor_research[:5]
+                ],
+            }
+            cached = (
+                db.query(MarketingReportCache)
+                .filter(MarketingReportCache.user_id == parsed_uuid)
+                .first()
+            )
+            if cached is None:
+                cached = MarketingReportCache(user_id=parsed_uuid, report=report)
+                db.add(cached)
+            else:
+                cached.report = dict(report)
+                cached.generated_at = datetime.now(UTC)
+            db.commit()
+            return {
+                "status": "cached",
+                "tenant_id": tenant_id,
+                "generated_at": cached.generated_at.isoformat() if cached.generated_at else None,
+            }
+    except Exception as exc:
+        logger.error("Failed to precompute marketing report for %s: %s", tenant_id, exc)
+        raise
+    finally:
+        reset_current_tenant_context(tenant_token)
 
 
 @shared_task(name="src.modules.fast_response.marketing_advisor.dispatch_weekly_marketing_digests")

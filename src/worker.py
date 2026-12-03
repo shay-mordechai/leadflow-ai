@@ -38,8 +38,20 @@ celery_app.conf.update(
     task_soft_time_limit=300,
     task_time_limit=360,
     task_routes={
+        "process_audio_message": {"queue": "audio_queue"},
+        "process_post_call_recording": {"queue": "audio_queue"},
+        "src.modules.active_closing.audio_tasks.process_audio_message": {"queue": "audio_queue"},
+        "src.modules.active_closing.telephony_tasks.process_post_call_recording": {
+            "queue": "audio_queue"
+        },
         "src.modules.fast_response.marketing_advisor.dispatch_weekly_marketing_digests": {
             "queue": "rag_read"
+        },
+        "src.modules.fast_response.marketing_advisor.dispatch_weekly_marketing_reports": {
+            "queue": "mutations"
+        },
+        "src.modules.fast_response.marketing_advisor.precompute_tenant_marketing_report": {
+            "queue": "mutations"
         },
         "src.modules.fast_response.marketing_advisor.analyze_tenant_marketing": {
             "queue": "rag_read"
@@ -56,7 +68,6 @@ celery_app.conf.update(
         "src.modules.fast_response.marketing_advisor.persist_content_suggestions": {
             "queue": "mutations"
         },
-        "process_post_call_recording": {"queue": "default"},
         "send_post_call_whatsapp": {"queue": "mutations"},
         "rag_*": {"queue": "rag_read"},
         "*.rag_*": {"queue": "rag_read"},
@@ -86,6 +97,10 @@ celery_app.conf.update(
         "weekly-marketing-advisor-digest": {
             "task": "src.modules.fast_response.marketing_advisor.dispatch_weekly_marketing_digests",
             "schedule": crontab(minute=0, hour=8, day_of_week=1),  # Mondays at 08:00 AM UTC
+        },
+        "weekly-marketing-report": {
+            "task": "src.modules.fast_response.marketing_advisor.dispatch_weekly_marketing_reports",
+            "schedule": crontab(minute=30, hour=7, day_of_week=1),  # Mondays at 07:30 AM UTC
         },
         "weekly-content-discovery": {
             "task": "src.modules.fast_response.marketing_advisor.dispatch_weekly_content_discovery",

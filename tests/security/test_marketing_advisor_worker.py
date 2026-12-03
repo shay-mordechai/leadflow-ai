@@ -23,6 +23,7 @@ from src.modules.fast_response.marketing_advisor import (
     _build_competitor_research,
     analyze_tenant_marketing,
     deliver_marketing_digest,
+    precompute_tenant_marketing_report,
 )
 from src.modules.integrations.adapters import tavily
 from src.routers import onboarding
@@ -50,6 +51,17 @@ def test_marketing_advisor_celery_routing_and_beat_schedule():
         schedule["weekly-marketing-advisor-digest"]["task"]
         == "src.modules.fast_response.marketing_advisor.dispatch_weekly_marketing_digests"
     )
+    assert routes["process_audio_message"] == {"queue": "audio_queue"}
+    assert routes["process_post_call_recording"] == {"queue": "audio_queue"}
+    assert routes[
+        "src.modules.fast_response.marketing_advisor.dispatch_weekly_marketing_reports"
+    ] == {"queue": "mutations"}
+    assert "weekly-marketing-report" in schedule
+
+
+def test_cached_marketing_report_task_and_dispatch_are_available():
+    invalid_result = precompute_tenant_marketing_report.run("not-a-uuid")
+    assert invalid_result == {"status": "error", "reason": "Invalid tenant UUID"}
 
 
 def test_tenant_context_binding_and_cleanup_in_marketing_tasks():
