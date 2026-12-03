@@ -63,7 +63,7 @@ async def facebook_oauth_callback(code: str, state: str, db: Session = Depends(g
         f"client_id={FB_CLIENT_ID}&redirect_uri={redirect_uri}&"
         f"client_secret={FB_CLIENT_SECRET}&code={code}"
     )
-    async with httpx.AsyncClient(timeout=10.0) as client:
+    async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
         res = await client.get(token_url)
     if not res.is_success:
         raise HTTPException(status_code=400, detail="Failed to exchange code")
@@ -149,7 +149,10 @@ async def receive_facebook_lead(
 
                     if token:
                         graph_url = f"https://graph.facebook.com/{FB_API_VERSION}/{lead_id}?access_token={token}"
-                        async with httpx.AsyncClient(timeout=10.0) as client:
+                        async with httpx.AsyncClient(
+                            timeout=10.0,
+                            follow_redirects=False,
+                        ) as client:
                             res = await client.get(graph_url)
                         if res.is_success:
                             lead_res = res.json()
@@ -168,9 +171,7 @@ async def receive_facebook_lead(
 
                     normalized_phone = clean_phone_number(lead_phone)
                     if not normalized_phone:
-                        logger.error(
-                            f"Facebook Lead {lead_id} has invalid phone number: {lead_phone}"
-                        )
+                        logger.error("Facebook Lead %s has an invalid phone number", lead_id)
                         continue
 
                     tenant_token = set_current_tenant_context(str(user.id))
