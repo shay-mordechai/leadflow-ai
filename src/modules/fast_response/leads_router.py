@@ -2,7 +2,7 @@
 import hashlib
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
 
@@ -25,7 +25,9 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session, selectinload
 
 # FIXED: Added 'Message' to imports for Manual Message logging
+from src.core.config import settings
 from src.core.database.models import (
+    Appointment,
     AuditLog,
     Lead,
     LeadStatus,
@@ -43,6 +45,7 @@ from src.core.database.session import (
     set_current_tenant_context,
 )
 from src.core.security.dependencies import get_current_user
+from src.core.security.validation import normalize_e164
 from src.modules.integrations.adapters.whatsapp import whatsapp_adapter
 
 # Initialize Router
@@ -288,7 +291,7 @@ async def _send_welcome_whatsapp_background(lead_id: UUID, phone: str, name: str
     tenant_token = set_current_tenant_context(str(user_id))
     try:
         target_user = db.query(User).filter(User.id == user_id).first()
-        clean_phone = "".join(filter(str.isdigit, phone))
+        clean_phone = normalize_e164(phone)
         biz_name = getattr(target_user, "business_name", "העסק שלנו") or "העסק שלנו"
         success = whatsapp_adapter.send_proactive_lead_welcome(
             to_phone=clean_phone,
@@ -338,11 +341,15 @@ async def receive_external_lead(
             logger.warning(f"Webhook failed: User ID {user_id} not found.")
             raise HTTPException(status_code=404, detail="Target user not found")
 
+        normalized_phone = normalize_e164(lead_data.phone)
+        if not normalized_phone:
+            raise HTTPException(status_code=400, detail="Invalid phone number format")
+
         if lead_data.idempotency_key:
             idemp_key = lead_data.idempotency_key
         else:
             raw_key = (
-                f"{lead_data.phone}-{lead_data.source}-{datetime.now(UTC).strftime('%Y-%m-%d')}"
+                f"{normalized_phone}-{lead_data.source}-{datetime.now(UTC).strftime('%Y-%m-%d')}"
             )
             idemp_key = hashlib.sha256(raw_key.encode()).hexdigest()
 
@@ -364,7 +371,7 @@ async def receive_external_lead(
         new_lead = Lead(
             user_id=target_user.id,
             name=lead_data.name,
-            phone_number=lead_data.phone,
+            phone_number=normalized_phone,
             email=lead_data.email,
             source=safe_source,
             status=LeadStatus.NEW,
@@ -540,9 +547,6 @@ async def resolve_pending_approval(
     if not approval:
         raise HTTPException(status_code=404, detail="Pending approval not found")
 
-    if approval.status != "PENDING":
-        raise HTTPException(status_code=409, detail="Approval request is already resolved")
-
     now = datetime.now(UTC)
     final_text = (
         decision_req.edited_reply
@@ -560,7 +564,8 @@ async def resolve_pending_approval(
     else:
         raise HTTPException(status_code=400, detail="Invalid decision type")
 
-    # Atomic conditional update to eliminate TOCTOU race condition
+    # Atomic conditional claim; the RETURNING result is the durable proof that this
+    # request won the concurrent-resolution race.
     stmt = (
         update(PendingApproval)
         .where(
@@ -573,9 +578,10 @@ async def resolve_pending_approval(
             resolved_at=now,
             draft_reply=final_text,
         )
+        .returning(PendingApproval.id)
     )
     res = db.execute(stmt)
-    if res.rowcount == 0:
+    if res.fetchone() is None:
         db.rollback()
         raise HTTPException(
             status_code=409, detail="Approval request was already resolved concurrently"
@@ -589,7 +595,61 @@ async def resolve_pending_approval(
         if decision_req.decision in ("APPROVE", "EDIT"):
             lead.requires_human = False
             lead.bot_active = True
-            # Record outbound message
+
+            dispatch_succeeded = False
+            if approval.action_type == "BOOK_APPOINTMENT" and approval.action_payload:
+                payload = approval.action_payload
+                try:
+                    scheduled_at = datetime.strptime(
+                        f"{payload.get('date')} {payload.get('time')}",
+                        "%Y-%m-%d %H:%M",
+                    ).replace(tzinfo=UTC)
+                    db.add(
+                        Appointment(
+                            user_id=current_user.id,
+                            lead_id=lead.id,
+                            scheduled_at=scheduled_at,
+                            status="CONFIRMED",
+                            service_name=payload.get("service"),
+                            notes=final_text,
+                        )
+                    )
+                    dispatch_succeeded = True
+                except (TypeError, ValueError) as exc:
+                    logger.warning(
+                        "Invalid approved booking payload for approval %s: %s", approval_id, exc
+                    )
+
+            try:
+                if lead.phone_number:
+                    cutoff = datetime.now(UTC) - timedelta(hours=24)
+                    latest_inbound = (
+                        db.query(Message.created_at)
+                        .filter(
+                            Message.lead_id == lead.id,
+                            Message.sender_type == "user",
+                            Message.created_at >= cutoff,
+                        )
+                        .order_by(Message.created_at.desc())
+                        .first()
+                    )
+                    if latest_inbound is not None:
+                        dispatch_succeeded = whatsapp_adapter.send_message(
+                            lead.phone_number, final_text
+                        )
+                    else:
+                        template_name = settings.WHATSAPP_WELCOME_TEMPLATE or "lead_welcome_he"
+                        dispatch_succeeded = whatsapp_adapter.send_template_message(
+                            to_phone=lead.phone_number,
+                            template_name=template_name,
+                            language_code="he",
+                            body_params=[
+                                lead.name or "יקר/ה",
+                                current_user.business_name or "העסק שלנו",
+                            ],
+                        )
+            except Exception as wa_err:
+                logger.warning(f"Failed to dispatch approved WhatsApp message: {wa_err}")
             db.add(
                 Message(
                     lead_id=lead.id,
@@ -597,14 +657,10 @@ async def resolve_pending_approval(
                     content=final_text,
                 )
             )
-            try:
-                # Dispatch message via WhatsApp adapter if phone exists
-                if lead.phone_number:
-                    from src.modules.integrations.adapters.whatsapp import whatsapp_adapter
-
-                    whatsapp_adapter.send_message(lead.phone_number, final_text)
-            except Exception as wa_err:
-                logger.warning(f"Failed to dispatch approved WhatsApp message: {wa_err}")
+            if not dispatch_succeeded:
+                logger.warning(
+                    "Approved HITL action dispatch skipped or failed for lead=%s", lead.id
+                )
 
     db.add(
         AuditLog(

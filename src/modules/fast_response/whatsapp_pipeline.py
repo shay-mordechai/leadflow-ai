@@ -21,6 +21,8 @@ from src.core.database.models import (
     PhoneNumber,
     PlanTier,
     User,
+    WebhookDLQ,
+    WebhookProvider,
 )
 from src.core.database.session import AsyncSessionLocal
 from src.core.schemas.ai_response import WhatsAppAgentResponse
@@ -582,8 +584,26 @@ async def _process_single_message(
         )
     except Exception:
         logger.exception("Meta Graph API send failed for inbound message id=%s", message.get("id"))
-        await _rollback_before_credit_release(db)
-        await _release_ai_message_credit(db, context["user_id"])
+        try:
+            async with db.begin():
+                db.add(
+                    WebhookDLQ(
+                        provider=WebhookProvider.META,
+                        payload={
+                            "kind": "delivery_reply",
+                            "phone_number_id": context["phone_number_id"],
+                            "recipient_phone": context["sender_id"],
+                            "reply_text": reply_text,
+                            "lead_id": str(context["lead_id"]),
+                            "user_id": str(context["user_id"]),
+                        },
+                        error_reason="Transient WhatsApp delivery failure",
+                    )
+                )
+        except Exception:
+            logger.exception("Failed to enqueue WhatsApp delivery retry")
+            await _rollback_before_credit_release(db)
+            await _release_ai_message_credit(db, context["user_id"])
         return "meta_send_failed"
 
     try:

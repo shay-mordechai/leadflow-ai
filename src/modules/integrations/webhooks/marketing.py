@@ -15,6 +15,7 @@ from src.core.database.session import (
     reset_current_tenant_context,
     set_current_tenant_context,
 )
+from src.core.security.validation import normalize_e164
 from src.modules.integrations.adapters.whatsapp import whatsapp_adapter
 
 router = APIRouter(
@@ -38,22 +39,6 @@ class IncomingLeadPayload(BaseModel):
         default_factory=dict,
         description="Additional custom data",
     )
-
-
-def clean_phone_number(phone: str | None) -> str:
-    if not phone:
-        return ""
-    cleaned = "".join(c for c in phone if c.isdigit() or c == "+")
-    if cleaned.startswith("0") and len(cleaned) == 10:
-        cleaned = "+972" + cleaned[1:]
-    elif (
-        cleaned.startswith("972")
-        and not cleaned.startswith("+")
-        or not cleaned.startswith("+")
-        and cleaned
-    ):
-        cleaned = "+" + cleaned
-    return cleaned
 
 
 @router.post("/api/v1/webhooks/leads/{tenant_slug_or_id}", status_code=status.HTTP_201_CREATED)
@@ -131,7 +116,7 @@ async def receive_universal_landing_page_lead(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Phone number is required"
         )
 
-    normalized_phone = clean_phone_number(raw_phone)
+    normalized_phone = normalize_e164(raw_phone)
     if not normalized_phone:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid phone number format"

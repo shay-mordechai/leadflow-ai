@@ -15,6 +15,7 @@ from src.core.database.session import (
     set_current_tenant_context,
 )
 from src.core.security.dependencies import get_current_user
+from src.core.security.validation import normalize_e164
 from src.modules.integrations.adapters.whatsapp import whatsapp_adapter
 
 router = APIRouter(prefix="/facebook", tags=["Facebook Native Integration"])
@@ -24,22 +25,6 @@ FB_CLIENT_ID = getattr(settings, "FACEBOOK_CLIENT_ID", "YOUR_APP_ID")
 FB_CLIENT_SECRET = getattr(settings, "FACEBOOK_CLIENT_SECRET", "YOUR_APP_SECRET")
 FB_VERIFY_TOKEN = getattr(settings, "FACEBOOK_WEBHOOK_VERIFY_TOKEN", "my_leads_secure_token_123")
 FB_API_VERSION = "v21.0"
-
-
-def clean_phone_number(phone: str | None) -> str:
-    if not phone:
-        return ""
-    cleaned = "".join(c for c in phone if c.isdigit() or c == "+")
-    if cleaned.startswith("0") and len(cleaned) == 10:
-        cleaned = "+972" + cleaned[1:]
-    elif (
-        cleaned.startswith("972")
-        and not cleaned.startswith("+")
-        or not cleaned.startswith("+")
-        and cleaned
-    ):
-        cleaned = "+" + cleaned
-    return cleaned
 
 
 @router.get("/auth/url")
@@ -169,7 +154,7 @@ async def receive_facebook_lead(
                     if not lead_name and "full_name" in leadgen_data:
                         lead_name = leadgen_data["full_name"]
 
-                    normalized_phone = clean_phone_number(lead_phone)
+                    normalized_phone = normalize_e164(lead_phone)
                     if not normalized_phone:
                         logger.error("Facebook Lead %s has an invalid phone number", lead_id)
                         continue

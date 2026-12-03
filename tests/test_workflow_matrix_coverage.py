@@ -2,7 +2,7 @@
 
 import json
 import uuid
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
@@ -297,16 +297,30 @@ def test_hitl_approval_atomic_race_condition():
     app.dependency_overrides[get_current_user] = lambda: user
 
     client = TestClient(app)
-    res = client.post(
-        f"/api/v1/leads/approvals/{approval_id}/decision", json={"decision": "APPROVE"}
-    )
-    assert res.status_code == 200
+    with (
+        patch(
+            "src.modules.integrations.adapters.whatsapp.whatsapp_adapter.send_message",
+            return_value=True,
+        ) as send_message,
+        patch(
+            "src.modules.integrations.adapters.whatsapp.whatsapp_adapter.send_template_message",
+            return_value=True,
+        ) as send_template,
+    ):
+        res = client.post(
+            f"/api/v1/leads/approvals/{approval_id}/decision",
+            json={"decision": "APPROVE"},
+        )
+        assert res.status_code == 200
+        assert send_message.call_count + send_template.call_count == 1
 
-    # Second concurrent attempt on already approved item must fail with 409 Conflict
-    res2 = client.post(
-        f"/api/v1/leads/approvals/{approval_id}/decision", json={"decision": "APPROVE"}
-    )
-    assert res2.status_code == 409
+        # Second concurrent attempt on already approved item must fail with 409 Conflict
+        res2 = client.post(
+            f"/api/v1/leads/approvals/{approval_id}/decision",
+            json={"decision": "APPROVE"},
+        )
+        assert res2.status_code == 409
+        assert send_message.call_count + send_template.call_count == 1
 
     Base.metadata.drop_all(bind=engine)
     engine.dispose()

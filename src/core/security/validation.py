@@ -66,16 +66,37 @@ class SecurityValidator:
         if not phone:
             return False, ""
 
-        # Remove common separators (dashes, spaces)
         clean_num = re.sub(r"[\s\-]", "", phone)
-
-        # Check against regex
-        # Note: The regex assumes the cleaned number format
         if clean_num.startswith("+972"):
             clean_num = "0" + clean_num[4:]
 
         match = SecurityValidator.ISRAEL_PHONE_REGEX.match(clean_num)
         if match:
             return True, clean_num
-
         return False, ""
+
+
+def normalize_e164(phone: str | None, default_country_code: str = "972") -> str:
+    """Normalize a phone number to canonical E.164 format."""
+    if not phone:
+        return ""
+
+    raw = phone.strip()
+    if raw.startswith("00"):
+        raw = "+" + raw[2:]
+
+    digits = "".join(character for character in raw if character.isdigit())
+    if not digits:
+        return ""
+
+    if raw.startswith("+") or digits.startswith(default_country_code):
+        normalized = "+" + digits
+    else:
+        local_digits = digits.removeprefix("0")
+        normalized = "+" + default_country_code + local_digits
+
+    if len(normalized) > 16:
+        return ""
+    if not normalized[1:].isdigit() or normalized[1] == "0":
+        return ""
+    return normalized

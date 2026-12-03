@@ -80,6 +80,36 @@ def test_campaign_webhook_validates_and_deduplicates_leads(client, monkeypatch):
     assert len(processed_leads) == 1
 
 
+def test_campaign_webhook_deduplicates_local_and_e164_phones(client, monkeypatch):
+    monkeypatch.setenv("CAMPAIGN_WEBHOOK_SECRET", "test-secret")
+    processed_leads = []
+    monkeypatch.setattr(campaign, "trigger_outbound_ai_agent", processed_leads.append)
+    headers = {"X-Tenant-Key": "test-secret"}
+
+    first = client.post(
+        "/webhooks/leads/inbound",
+        headers=headers,
+        json={
+            "lead_name": "Ada Lovelace",
+            "phone_number": "054-1234567",
+            "campaign_source": "landing-page",
+        },
+    )
+    duplicate = client.post(
+        "/webhooks/leads/inbound",
+        headers=headers,
+        json={
+            "lead_name": "Ada Lovelace",
+            "phone_number": "+972541234567",
+            "campaign_source": "landing-page",
+        },
+    )
+
+    assert first.status_code == 200
+    assert duplicate.status_code == 200
+    assert len(processed_leads) == 1
+
+
 @pytest.mark.parametrize(
     "payload",
     [
