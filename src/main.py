@@ -38,6 +38,7 @@ from src.modules.fast_response import knowledge_router, leads_router
 
 # --- Services ---
 from src.modules.integrations.adapters.email import email_service
+from src.modules.integrations.adapters.meta_oauth import router as meta_oauth_router
 from src.modules.integrations.webhooks import (
     campaign,
     facebook,
@@ -235,6 +236,7 @@ app.include_router(phones.router, prefix="/api/v1/phones", tags=["Phones"])
 app.include_router(sessions.router, prefix="/api/v1/sessions", tags=["Sessions"])
 app.include_router(settings_router.router, prefix="/api/v1/settings", tags=["Settings"])
 app.include_router(facebook.router, prefix="/api/v1")
+app.include_router(meta_oauth_router, prefix="/api/v1/integrations/meta")
 app.include_router(partners.router)
 
 app.include_router(checkout.router, prefix="/api/v1/billing", tags=["Billing"])

@@ -1,5 +1,6 @@
 # src/routers/webhooks/whatsapp.py
 import asyncio
+import copy
 import hashlib
 import hmac
 import json
@@ -39,6 +40,7 @@ from src.core.database.session import (
 )
 from src.core.profile_loader import load_tenant_profile
 from src.core.schemas.ai_response import WhatsAppAgentResponse
+from src.core.security.encryption import protector
 from src.core.security.pii import mask_body, mask_phone
 from src.modules.fast_response.whatsapp_pipeline import process_whatsapp_message
 
@@ -187,12 +189,25 @@ def _tenant_graph_credentials(
     user: User, phone_record: PhoneNumber | None
 ) -> tuple[str | None, str | None]:
     """Resolve messaging credentials for customer-facing WhatsApp replies (Messaging Bot)."""
-    token = getattr(user, "whatsapp_access_token", None) or settings.META_ACCESS_TOKEN
+    integration = next(
+        (
+            item
+            for item in (getattr(user, "integrations", None) or [])
+            if item.platform_name == "meta_whatsapp"
+        ),
+        None,
+    )
     phone_id = (
         getattr(user, "whatsapp_phone_number_id", None)
         or (phone_record.provider_id if phone_record else None)
         or settings.WHATSAPP_PHONE_ID
     )
+    if integration:
+        token = protector.decrypt(integration.access_token)
+        if token == "[DECRYPTION_FAILED]":
+            token = None
+    else:
+        token = getattr(user, "whatsapp_access_token", None) or settings.META_ACCESS_TOKEN
     return token, phone_id
 
 
@@ -212,6 +227,10 @@ def _send_tenant_message(
 
 def _extract_text_body(message: dict) -> str | None:
     msg_type = message.get("type")
+    if msg_type is None and isinstance(message.get("text"), dict):
+        msg_type = "text"
+    if not msg_type and isinstance(message.get("text"), dict):
+        msg_type = "text"
     if msg_type == "text":
         body = (message.get("text") or {}).get("body")
         return body.strip() if isinstance(body, str) and body.strip() else None
@@ -494,6 +513,70 @@ async def _handle_inbound_message(
         reset_current_tenant_context(tenant_token)
 
 
+def _is_human_mobile_echo(change: dict, message: dict) -> bool:
+    if (change.get("field") or "").lower() == "smb_message_echoes":
+        return True
+    if message.get("is_echo") is True:
+        return True
+    return "smb_message_echoes" in str(change.get("field") or "").lower()
+
+
+def _handle_coexistence_echo(db: Session, metadata: dict, message: dict) -> str:
+    """Record a business-owner mobile message and pause AI replies for that lead."""
+    message_id = (message.get("id") or "").strip()
+    if message_id:
+        from src.core.security.idempotency import check_and_claim_idempotency
+
+        if not check_and_claim_idempotency("whatsapp_echo", message_id):
+            return "ignored_duplicate_echo"
+
+    user, phone_record = _resolve_tenant(db, metadata)
+    if not user:
+        return "ignored_unassigned_number"
+
+    recipient_id = _digits_only(message.get("to") or message.get("recipient"))
+    if not recipient_id:
+        return "ignored_incomplete_echo"
+
+    text_body = _extract_text_body(message)
+    if not text_body:
+        return "ignored_unsupported_echo"
+
+    tenant_token = set_current_tenant_context(str(user.id))
+    try:
+        if db.bind is not None and db.bind.dialect.name == "postgresql":
+            db.execute(
+                text("SELECT set_config('app.current_tenant_id', :tid, true)"),
+                {"tid": str(user.id)},
+            )
+
+        lead_record = _resolve_or_create_lead(db, user, recipient_id, "WhatsApp Customer")
+        if not lead_record:
+            return "lead_resolution_error"
+
+        if message_id:
+            existing = db.query(Message).filter(Message.external_id == message_id).first()
+            if existing is not None:
+                lead_record.bot_active = False
+                db.flush()
+                return "ignored_duplicate_echo"
+
+        lead_record.bot_active = False
+        lead_record.requires_human = True
+        db.add(
+            Message(
+                lead_id=lead_record.id,
+                sender_type="human",
+                content=text_body,
+                external_id=message_id or None,
+            )
+        )
+        db.flush()
+        return "human_echo_recorded"
+    finally:
+        reset_current_tenant_context(tenant_token)
+
+
 def _legacy_process_whatsapp_message(payload: dict[str, Any]) -> None:
     """Run payload processing in FastAPI's background worker thread."""
     if payload.get("object") != "whatsapp_business_account":
@@ -527,6 +610,10 @@ async def _process_whatsapp_message(payload: dict[str, Any], client: genai.Clien
                     continue
                 for message in messages:
                     try:
+                        if _is_human_mobile_echo(change, message):
+                            with db.begin_nested():
+                                _handle_coexistence_echo(db, metadata, message)
+                            continue
                         with db.begin_nested():
                             await _handle_inbound_message(db, metadata, contacts, message, client)
                     except Exception as message_error:
@@ -553,6 +640,39 @@ async def _process_whatsapp_message(payload: dict[str, Any], client: genai.Clien
         logger.exception("Background WhatsApp payload processing failed.")
     finally:
         db.close()
+
+
+async def _process_payload_with_coexistence(payload: dict[str, Any]) -> None:
+    """Record mobile human echoes before running the customer AI pipeline."""
+    filtered_payload = copy.deepcopy(payload)
+    db = SessionLocal()
+    try:
+        for entry in filtered_payload.get("entry", []):
+            for change in entry.get("changes", []):
+                value = change.get("value") if isinstance(change, dict) else {}
+                if not isinstance(value, dict):
+                    continue
+                metadata = value.get("metadata", {})
+                messages = value.get("messages", [])
+                echo_messages = []
+                for message in messages:
+                    if isinstance(message, dict) and _is_human_mobile_echo(change, message):
+                        echo_messages.append(message)
+                value["messages"] = [
+                    message
+                    for message in messages
+                    if not (isinstance(message, dict) and _is_human_mobile_echo(change, message))
+                ]
+                for message in echo_messages:
+                    _handle_coexistence_echo(db, metadata, message)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Failed to process WhatsApp coexistence echo.")
+    finally:
+        db.close()
+
+    await process_whatsapp_message(filtered_payload)
 
 
 @router.post("")
@@ -586,7 +706,7 @@ async def handle_whatsapp_webhook(
 
     if not background_task_capacity.try_add(
         background_tasks,
-        process_whatsapp_message,
+        _process_payload_with_coexistence,
         payload,
     ):
         raise HTTPException(
