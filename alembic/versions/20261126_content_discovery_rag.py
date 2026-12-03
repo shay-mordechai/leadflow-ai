@@ -10,7 +10,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 
 from alembic import op
-from src.database.models import GUID
+from src.core.database.models import GUID
 
 revision: str = "20261126_content_discovery_rag"
 down_revision: str | None = "20261124_add_free_tier"

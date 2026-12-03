@@ -8,9 +8,9 @@ from unittest.mock import MagicMock
 import pytest
 from starlette.requests import Request
 
-from src.database.models import SubscriptionStatus, User
-from src.routers import leads
-from src.routers.webhooks import meshulam
+from src.core.database.models import SubscriptionStatus, User
+from src.modules.fast_response import leads_router
+from src.modules.integrations.webhooks import meshulam
 
 
 def test_meshulam_signature_verification_valid():
@@ -64,7 +64,7 @@ async def test_get_my_leads_grace_period_active(monkeypatch):
         "server": ("testserver", 80),
     }
     request = Request(scope)
-    await leads.get_my_leads(
+    await leads_router.get_my_leads(
         request=request, response=response, limit=50, offset=0, db=db_session, current_user=user
     )
 
@@ -102,7 +102,7 @@ async def test_get_my_leads_grace_period_expired(monkeypatch):
         "server": ("testserver", 80),
     }
     request = Request(scope)
-    await leads.get_my_leads(
+    await leads_router.get_my_leads(
         request=request, response=response, limit=50, offset=0, db=db_session, current_user=user
     )
 

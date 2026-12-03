@@ -5,10 +5,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from src.database.models import BusinessProfile, KnowledgeDocument, User
-from src.database.session import get_db
-from src.security.dependencies import get_current_user
-from src.services.rag.ingestor import ingest_tenant_document
+from src.core.ai.rag.ingestor import ingest_tenant_document
+from src.core.database.models import BusinessProfile, KnowledgeDocument, User
+from src.core.database.session import get_db
+from src.core.security.dependencies import get_current_user
 
 router = APIRouter(prefix="/api/v1/onboarding", tags=["Onboarding"])
 logger = logging.getLogger("OnboardingRouter")

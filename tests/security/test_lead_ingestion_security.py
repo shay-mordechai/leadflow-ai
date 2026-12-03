@@ -9,8 +9,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from src.database.models import Base, BusinessProfile, Lead, User
-from src.database.session import get_db
+from src.core.database.models import Base, BusinessProfile, Lead, User
+from src.core.database.session import get_db
 from src.main import app
 
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
@@ -108,9 +108,10 @@ def test_valid_landing_page_lead_creates_isolated_lead(mocker):
     db.close()
 
     mocker.patch(
-        "src.services.communication.whatsapp.whatsapp_adapter.send_proactive_lead_welcome",
+        "src.modules.integrations.adapters.whatsapp.whatsapp_adapter.send_proactive_lead_welcome",
         new_callable=mocker.AsyncMock,
     )
+    mock_send_task = mocker.patch("celery.app.base.Celery.send_task")
 
     res = client.post(
         f"/api/v1/webhooks/leads/{tenant_id}",
@@ -128,6 +129,10 @@ def test_valid_landing_page_lead_creates_isolated_lead(mocker):
     assert lead is not None
     assert lead.phone_number == "+972529876543"
     assert lead.name == "Sara Levi"
+    mock_send_task.assert_called_once()
+    send_task_args, send_task_kwargs = mock_send_task.call_args
+    assert send_task_args[0] == "src.tasks.followup_tasks.trigger_pre_call_micro_diagnosis"
+    assert send_task_args[1] == (str(tenant_id), str(lead.id))
     db.close()
 
 
@@ -153,8 +158,8 @@ def test_meta_leadgen_webhook_signature_verification(mocker):
     db.commit()
     db.close()
 
-    mocker.patch("src.config.settings.WHATSAPP_APP_SECRET", "test_app_secret")
-    mocker.patch("src.config.settings.META_ACCESS_TOKEN", "mock_token")
+    mocker.patch("src.core.config.settings.WHATSAPP_APP_SECRET", "test_app_secret")
+    mocker.patch("src.core.config.settings.META_ACCESS_TOKEN", "mock_token")
 
     import httpx
 
@@ -170,7 +175,7 @@ def test_meta_leadgen_webhook_signature_verification(mocker):
     )
 
     mocker.patch(
-        "src.services.communication.whatsapp.whatsapp_adapter.send_proactive_lead_welcome",
+        "src.modules.integrations.adapters.whatsapp.whatsapp_adapter.send_proactive_lead_welcome",
         new_callable=mocker.AsyncMock,
     )
 

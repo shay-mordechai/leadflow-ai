@@ -11,10 +11,10 @@ import pytest
 from fastapi import BackgroundTasks, HTTPException
 from starlette.requests import Request
 
-from src.routers.webhooks import campaign, whatsapp
-from src.services.ai.harness import agent_harness
-from src.services.ai.memory import ConversationMemoryService
-from src.services.communication import whatsapp_pipeline
+from src.core.ai.harness import agent_harness
+from src.modules.fast_response import whatsapp_pipeline
+from src.modules.fast_response.conversation_memory import ConversationMemoryService
+from src.modules.integrations.webhooks import campaign, whatsapp
 
 
 def test_meta_webhook_timestamp_must_be_within_five_minutes():

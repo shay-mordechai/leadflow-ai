@@ -10,9 +10,9 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.schemas.ai_response import WhatsAppAgentResponse
-from src.security.ai_guardrails import inspect_and_wrap_input
-from src.services.ai.harness import agent_harness
+from src.core.ai.harness import agent_harness
+from src.core.schemas.ai_response import WhatsAppAgentResponse
+from src.core.security.ai_guardrails import inspect_and_wrap_input
 
 
 def validate_dataset_schema(dataset_path: Path) -> list[dict]:

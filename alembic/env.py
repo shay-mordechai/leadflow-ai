@@ -14,9 +14,9 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 # 2. Import settings and ALL models so they are registered with Base.metadata
-import src.database.models  # noqa: F401
-from src.config import settings
-from src.database.session import Base
+import src.core.database.models  # noqa: F401
+from src.core.config import settings
+from src.core.database.session import Base
 
 config = context.config
 

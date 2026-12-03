@@ -8,8 +8,8 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from src.config import settings
-from src.database.session import get_db
+from src.core.config import settings
+from src.core.database.session import get_db
 
 router = APIRouter(prefix="/api/v1/system", tags=["System & Health"])
 logger = logging.getLogger("SystemHealth")
@@ -66,7 +66,7 @@ async def health_check(db: Session = Depends(get_db)):
 async def get_admin_telemetry_overview(
     db: Session = Depends(get_db),
     current_user=Depends(
-        __import__("src.security.dependencies", fromlist=["get_current_user"]).get_current_user
+        __import__("src.core.security.dependencies", fromlist=["get_current_user"]).get_current_user
     ),
 ):
     """
@@ -77,7 +77,7 @@ async def get_admin_telemetry_overview(
     from fastapi import HTTPException
     from sqlalchemy import distinct, func
 
-    from src.database.models import (
+    from src.core.database.models import (
         AuditLog,
         Lead,
         LeadStatus,

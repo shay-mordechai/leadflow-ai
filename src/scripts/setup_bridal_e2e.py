@@ -9,7 +9,7 @@ import uuid
 
 sys.path.append(os.getcwd())
 
-from src.database.models import (
+from src.core.database.models import (
     AIAgent,
     BusinessProfile,
     PhoneNumber,
@@ -18,8 +18,8 @@ from src.database.models import (
     User,
     UserRole,
 )
-from src.database.session import SessionLocal
-from src.security.hashing import get_hash
+from src.core.database.session import SessionLocal
+from src.core.security.hashing import get_hash
 
 
 def setup_bridal_e2e(

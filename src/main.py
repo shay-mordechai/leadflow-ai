@@ -18,7 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 # --- Security & Tracing ---
-from src.security.rate_limiter import limiter
+from src.core.security.rate_limiter import limiter
 
 request_id_ctx_var: ContextVar[str] = ContextVar("request_id", default="")
 
@@ -26,19 +26,31 @@ request_id_ctx_var: ContextVar[str] = ContextVar("request_id", default="")
 # --- Logging Setup (Global JSON Structured Logging) ---
 from pythonjsonlogger.json import JsonFormatter
 
-from src.config import settings
-from src.database.session import async_engine, engine, get_db, verify_db_connection
-from src.middleware.request_limits import RequestBodyLimitMiddleware
+from src.core.config import settings
+from src.core.database.session import async_engine, engine, get_db, verify_db_connection
+from src.core.middleware.request_limits import RequestBodyLimitMiddleware
+from src.core.task_registry import retain_task
+from src.modules.fast_response import knowledge_router, leads_router
+
+# --- Services ---
+from src.modules.integrations.adapters.email import email_service
+from src.modules.integrations.webhooks import (
+    campaign,
+    facebook,
+    marketing,
+    meshulam,
+    telephony,
+    twilio,
+    whatsapp,
+)
+from src.modules.integrations.webhooks.billing import checkout, invoices
 
 # --- Router Imports ---
 from src.routers import (
     auth,
     benchmark,
-    facebook,
     health,
     insights,
-    knowledge,
-    leads,
     onboarding,
     partners,
     phones,
@@ -48,12 +60,6 @@ from src.routers import (
     system,
 )
 from src.routers import settings as settings_router
-from src.routers.billing import checkout, invoices
-from src.routers.webhooks import campaign, marketing, meshulam, telephony, twilio, whatsapp
-
-# --- Services ---
-from src.services.communication.email import email_service
-from src.services.task_registry import retain_task
 
 
 class RequestIdFilter(logging.Filter):
@@ -215,7 +221,7 @@ app.add_middleware(RequestBodyLimitMiddleware)
 # 🔗 ROUTER REGISTRATION
 # ==============================================================================
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["Auth"])
-app.include_router(leads.router, prefix="/api/v1/leads", tags=["Leads"])
+app.include_router(leads_router.router, prefix="/api/v1/leads", tags=["Leads"])
 app.include_router(phones.router, prefix="/api/v1/phones", tags=["Phones"])
 app.include_router(sessions.router, prefix="/api/v1/sessions", tags=["Sessions"])
 app.include_router(settings_router.router, prefix="/api/v1/settings", tags=["Settings"])
@@ -238,7 +244,7 @@ app.include_router(health.router)
 app.include_router(onboarding.router)
 
 app.include_router(insights.router)
-app.include_router(knowledge.router)
+app.include_router(knowledge_router.router)
 app.include_router(benchmark.router)
 
 

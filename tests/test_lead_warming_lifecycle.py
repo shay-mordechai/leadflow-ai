@@ -6,23 +6,23 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from src.database.models import Appointment, CallAnalysis, Lead, User
-from src.database.session import (
+from src.core.database.models import Appointment, CallAnalysis, Lead, User
+from src.core.database.session import (
     SessionLocal,
     reset_current_tenant_context,
     set_current_tenant_context,
 )
+from src.core.security.hashing import get_hash
 from src.main import app
-from src.security.hashing import get_hash
-from src.services.lead_warming_service import (
+from src.modules.active_closing.followup_tasks import (
+    send_personalized_appointment_reminders,
+    send_post_call_value_drop,
+)
+from src.modules.active_closing.lead_warming_service import (
     calculate_two_concrete_slots,
     generate_pre_call_brief,
     match_booking_slot_reply,
     trigger_pre_call_micro_diagnosis,
-)
-from src.tasks.followup_tasks import (
-    send_personalized_appointment_reminders,
-    send_post_call_value_drop,
 )
 
 
@@ -114,15 +114,15 @@ async def test_pre_call_micro_diagnosis_flow(db_session, lifecycle_setup):
     user, lead = lifecycle_setup
     with (
         patch(
-            "src.services.lead_warming_service.retrieve_relevant_chunks",
+            "src.modules.active_closing.lead_warming_service.retrieve_relevant_chunks",
             new=AsyncMock(return_value=[MagicMock(content="Sample knowledge chunk")]),
         ),
         patch(
-            "src.services.ai.engine.ai_engine.analyze_interaction",
+            "src.core.ai.engine.ai_engine.analyze_interaction",
             new=AsyncMock(return_value={"question": "מהו האתגר המרכזי בעסק שלך?"}),
         ),
         patch(
-            "src.services.communication.whatsapp.whatsapp_adapter.send_template_message",
+            "src.modules.integrations.adapters.whatsapp.whatsapp_adapter.send_template_message",
             return_value=True,
         ),
     ):
@@ -142,7 +142,7 @@ async def test_pre_call_brief_endpoint_and_generation(client, db_session, lifecy
     db_session.commit()
 
     with patch(
-        "src.services.lead_warming_service.ai_engine.analyze_interaction",
+        "src.modules.active_closing.lead_warming_service.ai_engine.analyze_interaction",
         new=AsyncMock(
             return_value={
                 "core_pain": "רוצה להגדיל מכירות",
@@ -155,7 +155,7 @@ async def test_pre_call_brief_endpoint_and_generation(client, db_session, lifecy
         assert brief["core_pain"] == "רוצה להגדיל מכירות"
         assert brief["diagnostic_insight"] == "מחפש ליווי שיווקי"
 
-    from src.security.dependencies import get_current_user
+    from src.core.security.dependencies import get_current_user
 
     app.dependency_overrides[get_current_user] = lambda: user
     try:
@@ -203,11 +203,11 @@ async def test_post_call_value_drop_task(db_session, lifecycle_setup):
 
     with (
         patch(
-            "src.services.rag.retriever.retrieve_relevant_chunks",
+            "src.core.ai.rag.retriever.retrieve_relevant_chunks",
             new=AsyncMock(return_value=[MagicMock(content="החזר השקעה מהיר.")]),
         ),
         patch(
-            "src.services.communication.whatsapp.whatsapp_adapter.send_template_message",
+            "src.modules.integrations.adapters.whatsapp.whatsapp_adapter.send_template_message",
             return_value=True,
         ),
     ):
@@ -238,7 +238,7 @@ async def test_personalized_appointment_reminders_beat(db_session, lifecycle_set
     db_session.commit()
 
     with patch(
-        "src.services.communication.whatsapp.whatsapp_adapter.send_template_message",
+        "src.modules.integrations.adapters.whatsapp.whatsapp_adapter.send_template_message",
         return_value=True,
     ):
         res = send_personalized_appointment_reminders()

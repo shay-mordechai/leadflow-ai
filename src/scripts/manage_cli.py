@@ -3,7 +3,7 @@ import argparse
 
 from prettytable import PrettyTable
 
-from src.database.models import (
+from src.core.database.models import (
     AIAgent,
     BusinessProfile,
     Lead,
@@ -12,7 +12,7 @@ from src.database.models import (
     User,
     UserRole,
 )
-from src.database.session import SessionLocal
+from src.core.database.session import SessionLocal
 
 # ==============================================================================
 # GENERAL MANAGEMENT

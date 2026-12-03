@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from src.services.monitoring.watchdog import (
+from src.core.monitoring.watchdog import (
     AlertDispatcher,
     ProductionWatchdog,
     validate_webhook_url,
@@ -26,7 +26,7 @@ async def test_alert_dispatcher_cooldown_and_pii_redaction():
 
     with patch("requests.post") as mock_post:
         mock_post.return_value = MagicMock(status_code=200)
-        with patch("src.services.monitoring.watchdog.settings") as mock_settings:
+        with patch("src.core.monitoring.watchdog.settings") as mock_settings:
             mock_settings.ALERT_WEBHOOK_URL = "https://webhook.site/test"
 
             dispatched = await AlertDispatcher.dispatch(
@@ -72,7 +72,7 @@ async def test_production_watchdog_llm_error_rate_and_dlq():
 
     with patch("requests.post") as mock_post:
         mock_post.return_value = MagicMock(status_code=200)
-        with patch("src.services.monitoring.watchdog.settings") as mock_settings:
+        with patch("src.core.monitoring.watchdog.settings") as mock_settings:
             mock_settings.ALERT_WEBHOOK_URL = "https://webhook.site/test"
 
             results = await ProductionWatchdog.run_checks(redis_mock)

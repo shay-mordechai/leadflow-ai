@@ -5,11 +5,11 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from src.database.models import Lead, User
-from src.database.session import Base, get_db
+from src.core.database.models import Lead, User
+from src.core.database.session import Base, get_db
+from src.core.security.hashing import get_hash
+from src.core.security.idempotency import check_and_claim_idempotency
 from src.main import app
-from src.security.hashing import get_hash
-from src.security.idempotency import check_and_claim_idempotency
 
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
 
@@ -85,9 +85,11 @@ def test_idempotency_claim_mechanism():
 
 def test_twilio_webhook_duplicate_message_sid_ignored(client, monkeypatch):
     """Verify that submitting the same Twilio MessageSid twice is ignored on the second delivery."""
-    monkeypatch.setattr("src.routers.webhooks.twilio.validate_twilio_signature", lambda r: True)
     monkeypatch.setattr(
-        "src.routers.webhooks.twilio.settings",
+        "src.modules.integrations.webhooks.twilio.validate_twilio_signature", lambda r: True
+    )
+    monkeypatch.setattr(
+        "src.modules.integrations.webhooks.twilio.settings",
         type(
             "Obj",
             (),

@@ -10,13 +10,13 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from src.database.models import AuditLog, Lead, PlanTier, User
-from src.database.session import Base, get_db
+from src.core.database.models import AuditLog, Lead, PlanTier, User
+from src.core.database.session import Base, get_db
+from src.core.security.dependencies import get_current_user
+from src.core.security.hashing import get_hash
 from src.main import app
-from src.routers.billing import checkout
-from src.routers.webhooks import meshulam
-from src.security.dependencies import get_current_user
-from src.security.hashing import get_hash
+from src.modules.integrations.webhooks import meshulam
+from src.modules.integrations.webhooks.billing import checkout
 
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
 

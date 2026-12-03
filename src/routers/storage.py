@@ -3,9 +3,9 @@ import os
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import FileResponse
 
-from src.config import settings
-from src.database.models import User, UserRole
-from src.security.dependencies import get_current_user
+from src.core.config import settings
+from src.core.database.models import User, UserRole
+from src.core.security.dependencies import get_current_user
 
 router = APIRouter(prefix="/api/v1/storage", tags=["Storage"])
 

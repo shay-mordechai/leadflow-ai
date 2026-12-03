@@ -10,7 +10,7 @@ from collections.abc import Sequence
 
 import sqlalchemy as sa
 
-import src.database.session
+import src.core.database.session
 from alembic import op
 
 revision: str = "20261202_call_analyses"
@@ -22,8 +22,8 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.create_table(
         "call_analyses",
-        sa.Column("id", src.database.session.GUID(), nullable=False),
-        sa.Column("user_id", src.database.session.GUID(), nullable=False),
+        sa.Column("id", src.core.database.session.GUID(), nullable=False),
+        sa.Column("user_id", src.core.database.session.GUID(), nullable=False),
         sa.Column("call_sid", sa.String(), nullable=False),
         sa.Column("from_number", sa.String(), nullable=False),
         sa.Column("to_number", sa.String(), nullable=False),

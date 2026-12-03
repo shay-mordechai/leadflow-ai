@@ -1,12 +1,12 @@
 # Professional English Comment:
 # Database seeding script for development and demonstration purposes.
-# Synchronized with the hashing utilities in src.security.hashing.
+# Synchronized with the hashing utilities in src.core.security.hashing.
 
 import uuid
 
-from src.database.models import Lead, Tenant
-from src.database.session import SessionLocal
-from src.security.hashing import get_hash
+from src.core.database.models import Lead, Tenant
+from src.core.database.session import SessionLocal
+from src.core.security.hashing import get_hash
 
 
 def seed_data():

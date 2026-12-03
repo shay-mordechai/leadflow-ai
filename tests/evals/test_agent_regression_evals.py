@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from src.security.pii import mask_body, mask_phone
-from src.services.ai.harness import AgentHarness
-from src.services.llm_router import GeminiTieredRouter, TaskComplexity
+from src.core.ai.harness import AgentHarness
+from src.core.ai.llm_router import GeminiTieredRouter, TaskComplexity
+from src.core.security.pii import mask_body, mask_phone
 
 
 def test_pii_masking_helpers():

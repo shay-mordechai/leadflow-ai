@@ -22,7 +22,7 @@ Multi-tenant SaaS platform for automated lead qualification and conversational s
   - **Tier 1 (`gemini-flash-lite-latest`):** Low-latency intent classification and status parsing.
   - **Tier 2 (`gemini-flash-latest`):** Complex sales qualification, objection handling, and dynamic tenant RAG.
 - **Meta Dual-Bot Architecture:**
-  - **Messaging Bot (`META_ACCESS_TOKEN`):** Customer-facing inbound/outbound WhatsApp messaging (`src/routers/webhooks/whatsapp.py`).
+  - **Messaging Bot (`META_ACCESS_TOKEN`):** Customer-facing inbound/outbound WhatsApp messaging (`src/modules/integrations/webhooks/whatsapp.py`).
   - **Admin Bot (`META_ADMIN_ACCESS_TOKEN` via `settings.admin_access_token`):** WABA and phone asset management, inspection, and operator-gated provisioning (`src/routers/provisioning.py`).
 - **Runtime & Cloud Infrastructure:**
   - **Compute:** Linux running **Rootless Podman** / Docker Compose orchestrated via **Systemd Quadlets** (`systemctl --user`) with `sec_opt=[no-new-privileges]` and `--ulimit core=0`.
@@ -52,24 +52,24 @@ Whenever a task involves modifying code, database schemas, or infrastructure and
 1. **Multi-Tenancy, RLS & IDOR Prevention:**
    - Every database query on tenant-scoped models (`Lead`, `Session`, `Message`, `Profile`, `AIAgent`) **MUST** explicitly filter by `tenant_id` / `user_id` **AND** execute within an active PostgreSQL tenant context (`set_current_tenant_context` / `reset_current_tenant_context` in `try...finally` blocks).
    - Never grant `SUPERUSER` or `BYPASSRLS` to runtime application roles (`leadflow_writer`, `leadflow_reader`), and never introduce fail-open (`IS NULL`) RLS policy bypasses.
-   - Never trust client-supplied `user_id` or `tenant_id` in payloads; always resolve identity via `get_current_user` (`src/security/dependencies.py`), which verifies JWT signature, `jti` Redis revocation, `token_version`, and `exp`.
+   - Never trust client-supplied `user_id` or `tenant_id` in payloads; always resolve identity via `get_current_user` (`src/core/security/dependencies.py`), which verifies JWT signature, `jti` Redis revocation, `token_version`, and `exp`.
 2. **Database Migrations & Connection Drivers:**
    - Alembic (`alembic/env.py`) runs synchronously and normalizes `postgresql+asyncpg://` to `postgresql+psycopg2://`. Use `ALEMBIC_DATABASE_URL` with the `leadflow_migrator` (or DB owner) role when running schema migrations.
    - Local development and test runs must resolve PostgreSQL via `127.0.0.1:5432/leadflow_test` (use hostname `db` only inside Compose container networks).
    - Manage test `app.dependency_overrides` strictly inside pytest fixtures with proper setup and teardown/restoration—never mutate overrides at module import time or wipe unrelated overrides globally.
 3. **Zero Hardcoded Secrets & Disk Hygiene:**
    - Never read, print, log, or hardcode `.env*` files, API keys, or cloud credentials.
-   - In `production`, `src/config.py` rejects on-disk `.env` / `.env.test` files; secrets must be supplied via environment variables or AWS SSM Parameter Store.
+   - In `production`, `src/core/config.py` rejects on-disk `.env` / `.env.test` files; secrets must be supplied via environment variables or AWS SSM Parameter Store.
 4. **PII Masking in Logs:**
-   - Never log raw phone numbers, email addresses, tokens, or unmasked message bodies. Always wrap identifiers and payloads with `mask_phone` and `mask_body` (`src/security/pii.py`).
+   - Never log raw phone numbers, email addresses, tokens, or unmasked message bodies. Always wrap identifiers and payloads with `mask_phone` and `mask_body` (`src/core/security/pii.py`).
 5. **Edge Wasm DLP & Egress Privacy (`data-gate`):**
    - Envoy (`proxy-wasm`) normalizes all HTTP headers to **lowercase**. Always inspect headers in lowercase (e.g., `x-data-ttl`, `content-length`) inside `data-gate/src/lib.rs`.
    - Any endpoint returning sensitive PII that requires edge scrubbing must set `response.headers["X-Data-TTL"] = "1"`.
    - Whenever routes or clusters are modified in `data-gate/envoy.yaml`, keep `envoy-filter.yaml` and `envoy-nofilter.yaml` synchronized, and maintain `dns_lookup_family: V4_ONLY` on `STRICT_DNS` clusters.
-6. **ASGI Streaming & DoS Guardrails (`src/middleware/request_limits.py`):**
+6. **ASGI Streaming & DoS Guardrails (`src/core/middleware/request_limits.py`):**
    - Never bypass `RequestBodyLimitMiddleware`. Standard requests are capped at **1 MiB** (`HTTP 413`), multipart audio uploads (`/api/v1/sessions/upload/`) at **26 MiB**, and JSON nesting depth at **64 levels** (`HTTP 400`).
 7. **AI Prompt Injection & Denial-of-Wallet (DoW) Controls:**
-   - Encapsulate all untrusted user inputs inside XML boundary tags (`<system>`, `<latest_user_message>`) in `src/services/ai/prompt_builder.py`.
+   - Encapsulate all untrusted user inputs inside XML boundary tags (`<system>`, `<latest_user_message>`) in `src/core/ai/prompt_builder.py`.
    - Enforce structured Pydantic outputs (`WhatsAppAgentResponse`), a maximum of **15 conversation turns**, **512 output tokens**, a **7-second timeout**, and Redis atomic quota tracking (`incrby`/`decrby`).
 8. **Webhook & File Security:**
    - All inbound webhooks must validate cryptographic signatures before processing (`X-Hub-Signature-256` with 5-minute replay window for Meta; constant-time `X-Twilio-Signature` HMAC-SHA1 for Twilio; `X-Tenant-Key` + Redis `SET NX` idempotency for Campaign leads; HMAC-SHA256 + DB `PaymentTransaction` idempotency for Meshulam/Grow).

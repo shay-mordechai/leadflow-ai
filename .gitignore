@@ -87,3 +87,12 @@ caddy_config/
 .env.production
 *.env.env.bak*
 .env.bak*
+
+# --- Cache ---
+.ruff_cache
+*__pycache__
+# Rust / Wasm build artifacts
+data-gate/target/
+
+# Local eval run output
+evals/last_report.json

@@ -9,12 +9,12 @@ import uuid
 # Ensure the project root is in the python path for module resolution when running as a script.
 sys.path.append(os.getcwd())
 
-from src.database.models import (  # Note: Assuming User is the primary model now, replace Tenant if needed
+from src.core.database.models import (  # Note: Assuming User is the primary model now, replace Tenant if needed
     Base,
     User,
 )
-from src.database.session import SessionLocal, engine
-from src.security.hashing import get_hash
+from src.core.database.session import SessionLocal, engine
+from src.core.security.hashing import get_hash
 
 # Setup logging for better visibility during deployment
 logging.basicConfig(level=logging.INFO)

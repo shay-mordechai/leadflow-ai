@@ -6,10 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from src.database.models import KnowledgeDocument, Lead, LeadStatus, PendingApproval, User
-from src.database.session import get_db
-from src.security.dependencies import get_current_user
-from src.services.marketing.strategy import (
+from src.core.database.models import KnowledgeDocument, Lead, LeadStatus, PendingApproval, User
+from src.core.database.session import get_db
+from src.core.security.dependencies import get_current_user
+from src.modules.fast_response.marketing.strategy import (
     build_virtual_cmo_recommendations,
     update_strategy_weights,
 )
@@ -204,14 +204,14 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from src.database.models import AuditLog, BusinessProfile, ContentSuggestion
-from src.services.marketing.content_discovery import (
+from src.core.ai.rag.ingestor import ingest_tenant_document
+from src.core.database.models import AuditLog, BusinessProfile, ContentSuggestion
+from src.modules.fast_response.marketing.content_discovery import (
     BrandDNA,
     generate_search_keywords,
     sanitize_untrusted_text,
 )
-from src.services.rag.ingestor import ingest_tenant_document
-from src.tasks.marketing_advisor import discover_tenant_content
+from src.modules.fast_response.marketing_advisor import discover_tenant_content
 
 
 class BrandDNAUpdateRequest(BaseModel):

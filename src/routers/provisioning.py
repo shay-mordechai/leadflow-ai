@@ -5,10 +5,10 @@ import re
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
-from src.config import settings
-from src.database.models import User as Tenant
-from src.database.session import get_db
-from src.services.providers.aggregator import number_aggregator
+from src.core.config import settings
+from src.core.database.models import User as Tenant
+from src.core.database.session import get_db
+from src.modules.integrations.adapters.aggregator import number_aggregator
 
 router = APIRouter(prefix="/api/v1/provisioning", tags=["Provisioning - B2B"])
 logger = logging.getLogger("Provisioning")

@@ -1,7 +1,7 @@
 import json
 
-from src.database.models import Lead, Tenant
-from src.database.session import SessionLocal
+from src.core.database.models import Lead, Tenant
+from src.core.database.session import SessionLocal
 
 
 def migrate():

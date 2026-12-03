@@ -1,6 +1,6 @@
 """Regression tests for external service initialization configuration."""
 
-from src.security import rate_limiter
+from src.core.security import rate_limiter
 
 
 def test_slowapi_limiter_accepts_redis_uri_and_supported_fallback() -> None:

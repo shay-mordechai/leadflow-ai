@@ -6,8 +6,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from src.database.models import Lead, Message, PlanTier, User
-from src.database.session import Base, get_db
+from src.core.database.models import Lead, Message, PlanTier, User
+from src.core.database.session import Base, get_db
 
 # --- IMPORTS ---
 from src.main import app
@@ -146,7 +146,7 @@ def test_webhook_lead_creation_and_idempotency(client, db_session):
     payload = {"name": "Incoming Lead", "phone": "0549998888", "source": "FACEBOOK"}
 
     # First webhook call -> Creates Lead
-    with patch("src.routers.leads.whatsapp_adapter.send_message") as mock_wa:
+    with patch("src.modules.fast_response.leads_router.whatsapp_adapter.send_message") as mock_wa:
         mock_wa.return_value = True
         res1 = client.post(f"/api/v1/leads/webhook/{user.id}", json={**payload})
 
@@ -185,7 +185,7 @@ def test_human_takeover_and_messaging(client, db_session):
     assert toggle_res.json()["bot_active"] is False
 
     # 2. Send Manual Message
-    with patch("src.routers.leads.whatsapp_adapter.send_message") as mock_wa:
+    with patch("src.modules.fast_response.leads_router.whatsapp_adapter.send_message") as mock_wa:
         mock_wa.return_value = True
         msg_res = client.post(
             f"/api/v1/leads/{lead.id}/send-message", json={"content": "Hi, Human here!"}

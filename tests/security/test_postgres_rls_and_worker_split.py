@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
-from src.config import settings
+from src.core.config import settings
 from src.worker import celery_app
 
 

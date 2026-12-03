@@ -60,12 +60,12 @@ All external traffic enters via **Cloudflare Tunnel** and terminates at an **Env
 ### Security & Multi-Tenant Isolation
 
 * **Database Isolation (`FORCE ROW LEVEL SECURITY`):** Tenant context is enforced at the PostgreSQL layer across all tenant tables (including `call_analyses`) via least-privilege `leadflow_reader` and `leadflow_writer` roles and transaction-scoped (`SET LOCAL`) SQLAlchemy session listeners.
-* **Fail-Closed Hetzner Configuration (`src/config.py`):** Legacy AWS SSM / EC2 IMDSv2 bootstrap code is decommissioned to minimize attack surface. Production startup fails closed if `.env` files exist on disk, `SECRET_KEY` is weak, `ENCRYPTION_KEY` or `WHATSAPP_APP_SECRET` is missing, `ALLOWED_HOSTS` is `*`, or `BASE_URL` does not enforce HTTPS.
+* **Fail-Closed Hetzner Configuration (`src/core/config.py`):** Legacy AWS SSM / EC2 IMDSv2 bootstrap code is decommissioned to minimize attack surface. Production startup fails closed if `.env` files exist on disk, `SECRET_KEY` is weak, `ENCRYPTION_KEY` or `WHATSAPP_APP_SECRET` is missing, `ALLOWED_HOSTS` is `*`, or `BASE_URL` does not enforce HTTPS.
 * **Rust/Wasm Edge DLP (`data-gate/`):** Fail-closed Envoy L7 response filter (`data_hop_firewall.wasm`) that recursively redacts 41 PII and credential fields whenever `X-Data-TTL: 1` is set (`<2%` throughput overhead, `0%` non-2xx error delta).
 * **ASGI & Auth Hardening:** Streaming `RequestBodyLimitMiddleware` (1 MiB JSON / 26 MiB media caps, byte-level 64-depth JSON nesting limit), `HS256`-pinned JWTs with Redis `jti` and `token_version` revocation, `CF-Connecting-IP` parsing, and SSRF URL allowlists (`follow_redirects=False`).
 * **Concurrency & Quota Safety:** Atomic Redis `SET NX` webhook idempotency, conditional SQL `UPDATE ... RETURNING` message quotas, Redis `INCRBY`/`DECRBY` token budgets with failure rollback, and `BoundedSemaphore(200)` background task admission control.
 
-### Agentic AI, Hybrid RAG & Telephony Copilot (`src/services/`)
+### Agentic AI, Hybrid RAG & Telephony Copilot (`src/core/ai/`, `src/modules/active_closing/`)
 
 * **Unified `AgentHarness`:** Tiered Gemini routing with a `7s` hard timeout, `512` max output tokens, `15`-turn human-escalation cap, XML-escaped prompt boundaries, structured Pydantic outputs (`abstained`, `cited_chunk_ids`), and `bleach` output sanitization.
 * **Multi-Tenant Hybrid RAG (`pgvector`):** Pricing-table-aware chunking combined with Vector + Hebrew Lexical Reciprocal Rank Fusion (RRF) and mandatory `user_id` pre-filtering.
@@ -96,17 +96,20 @@ All external traffic enters via **Cloudflare Tunnel** and terminates at an **Env
 ```text
 leadflow-ai/
 ├── src/
-│   ├── routers/
-│   │   └── webhooks/         # Inbound webhooks (whatsapp, telephony, twilio, facebook, marketing)
-│   ├── services/
-│   │   ├── ai/               # AgentHarness, Hybrid RAG retriever, Whisper, ConversationMemoryService
-│   │   ├── communication/    # WhatsAppPipeline, Meta Graph API client, template dispatcher
-│   │   ├── monitoring/       # ProductionWatchdog & AlertDispatcher
-│   │   └── call_copilot_service.py # Reusable Gemini post-call & diagnostic question analyzer
-│   ├── tasks/                # Celery async tasks & Beat schedules (telephony, watchdog, GDPR purge, follow-ups)
-│   ├── database/             # SQLAlchemy ORM models (`CallAnalysis`, `PendingApproval`, etc.) & session setup
-│   ├── worker.py             # Celery app, queue routing (`default`, `mutations`, `rag_read`), Beat schedules
-│   └── config.py             # Fail-closed Hetzner Pydantic settings
+│   ├── core/
+│   │   ├── config.py         # Fail-closed Pydantic settings
+│   │   ├── database/         # SQLAlchemy models, sessions, and RLS listeners
+│   │   ├── security/         # Authentication, hashing, PII, and idempotency
+│   │   ├── ai/               # AgentHarness, engine, Whisper, RAG, prompts, and tools
+│   │   └── monitoring/       # Watchdog, telemetry, alerts, and retention infrastructure
+│   ├── modules/
+│   │   ├── integrations/     # Webhooks and outbound provider adapters
+│   │   ├── fast_response/    # WhatsApp pipeline, lead and knowledge routers
+│   │   ├── active_closing/   # Call copilot, lead warming, telephony and follow-up tasks
+│   │   └── lead_exchange/    # Reserved V2 placeholder
+│   ├── routers/              # Shared FastAPI API routers
+│   ├── worker.py             # Celery app, queue routing, and Beat schedules
+│   └── main.py               # FastAPI ASGI application
 ├── frontend/                 # Next.js 16 standalone app (dashboard, HITL approvals, /privacy, /terms)
 ├── data-gate/                # Envoy proxy config (`envoy.yaml`) + Rust/Wasm `data_hop_firewall`
 ├── alembic/                  # Dual SQLite/PostgreSQL schema & FORCE RLS migrations

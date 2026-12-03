@@ -11,12 +11,13 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from src.database.models import Base, Lead, User, UserRole
-from src.database.session import get_db
-from src.routers import leads, partners
-from src.security.dependencies import get_current_user
-from src.services.ai.memory import ConversationMemoryService
-from src.services.rag.ingestor import ingest_tenant_document
+from src.core.ai.rag.ingestor import ingest_tenant_document
+from src.core.database.models import Base, Lead, User, UserRole
+from src.core.database.session import get_db
+from src.core.security.dependencies import get_current_user
+from src.modules.fast_response import leads_router
+from src.modules.fast_response.conversation_memory import ConversationMemoryService
+from src.routers import partners
 
 
 @pytest.fixture(name="app_client")
@@ -153,8 +154,8 @@ async def test_chain_c_end_to_end_integration():
     """Chain C: Hybrid RAG ingestion -> AgentHarness retrieval -> HITL PendingApproval -> KPI/Feedback update."""
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-    from src.database.models import LeadStatus, PendingApproval
-    from src.services.ai.harness import agent_harness
+    from src.core.ai.harness import agent_harness
+    from src.core.database.models import LeadStatus, PendingApproval
 
     async_eng = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with async_eng.begin() as conn:
@@ -183,7 +184,7 @@ async def test_chain_c_end_to_end_integration():
 
         from sqlalchemy import select
 
-        from src.database.models import KnowledgeChunk
+        from src.core.database.models import KnowledgeChunk
 
         chunk_res = await db.execute(
             select(KnowledgeChunk).where(KnowledgeChunk.document_id == doc.id)
@@ -248,7 +249,10 @@ async def test_chain_c_end_to_end_integration():
 
 def test_wf16_and_wf24_followup_and_dlq_tasks():
     """WF-16 & WF-24: Followup tasks and DLQ event processor import and run successfully."""
-    from src.tasks.followup_tasks import process_dlq_events, process_smart_followups
+    from src.modules.active_closing.followup_tasks import (
+        process_dlq_events,
+        process_smart_followups,
+    )
 
     assert callable(process_smart_followups)
     assert callable(process_dlq_events)
@@ -256,7 +260,7 @@ def test_wf16_and_wf24_followup_and_dlq_tasks():
 
 def test_hitl_approval_atomic_race_condition():
     """Regression: Concurrent resolution of the same PendingApproval allows only one successful update (TOCTOU protection)."""
-    from src.database.models import PendingApproval
+    from src.core.database.models import PendingApproval
 
     engine = create_engine(
         "sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool
@@ -265,7 +269,7 @@ def test_hitl_approval_atomic_race_condition():
     session_factory = sessionmaker(bind=engine, expire_on_commit=False)
 
     app = FastAPI()
-    app.include_router(leads.router, prefix="/api/v1/leads")
+    app.include_router(leads_router.router, prefix="/api/v1/leads")
 
     db = session_factory()
     user_id = uuid.uuid4()

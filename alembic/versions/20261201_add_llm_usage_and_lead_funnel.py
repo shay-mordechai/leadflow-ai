@@ -11,7 +11,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 
 from alembic import op
-from src.database.session import GUID
+from src.core.database.session import GUID
 
 # revision identifiers, used by Alembic.
 revision: str = "c8d9e0f1a2b3"

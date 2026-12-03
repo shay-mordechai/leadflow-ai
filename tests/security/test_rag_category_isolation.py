@@ -10,9 +10,9 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from src.database.models import Base, User
-from src.services.rag.ingestor import ingest_tenant_document
-from src.services.rag.retriever import retrieve_relevant_chunks
+from src.core.ai.rag.ingestor import ingest_tenant_document
+from src.core.ai.rag.retriever import retrieve_relevant_chunks
+from src.core.database.models import Base, User
 
 
 @pytest.mark.asyncio
@@ -36,11 +36,11 @@ async def test_marketing_inspiration_does_not_leak_into_customer_support_rag():
         fixed_vec = [0.5] * 8
         with (
             patch(
-                "src.services.rag.ingestor.generate_embedding",
+                "src.core.ai.rag.ingestor.generate_embedding",
                 new=AsyncMock(return_value=fixed_vec),
             ),
             patch(
-                "src.services.rag.retriever.generate_embedding",
+                "src.core.ai.rag.retriever.generate_embedding",
                 new=AsyncMock(return_value=fixed_vec),
             ),
         ):

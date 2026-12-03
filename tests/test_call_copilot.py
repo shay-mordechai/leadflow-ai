@@ -6,12 +6,12 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from src.config import settings
-from src.database.models import CallAnalysis, PendingApproval, PhoneNumber, User
-from src.database.session import SessionLocal
+from src.core.config import settings
+from src.core.database.models import CallAnalysis, PendingApproval, PhoneNumber, User
+from src.core.database.session import SessionLocal
+from src.core.security.hashing import get_hash
 from src.main import app
-from src.security.hashing import get_hash
-from src.tasks.telephony_tasks import process_post_call_recording
+from src.modules.active_closing.telephony_tasks import process_post_call_recording
 
 
 @pytest.fixture
@@ -123,10 +123,12 @@ def test_telephony_webhook_idempotency(client, telephony_setup, monkeypatch):
 
     with (
         patch(
-            "src.routers.webhooks.telephony.check_and_claim_idempotency",
+            "src.modules.integrations.webhooks.telephony.check_and_claim_idempotency",
             side_effect=[True, False],
         ),
-        patch("src.routers.webhooks.telephony.process_post_call_recording.delay") as mock_delay,
+        patch(
+            "src.modules.integrations.webhooks.telephony.process_post_call_recording.delay"
+        ) as mock_delay,
     ):
         response1 = client.post("/api/v1/webhooks/telephony/post-call", json=payload)
         assert response1.status_code == 200
@@ -141,7 +143,7 @@ def test_telephony_webhook_idempotency(client, telephony_setup, monkeypatch):
 @pytest.mark.asyncio
 async def test_call_copilot_routing_to_pending_approval(db_session, telephony_setup):
     user, phone = telephony_setup
-    from src.services.call_copilot_service import call_copilot_service
+    from src.modules.active_closing.call_copilot_service import call_copilot_service
 
     mock_analysis_result = {
         "call_summary": "Customer discussed pricing and custom discounts for the clinic program.",
@@ -156,11 +158,11 @@ async def test_call_copilot_routing_to_pending_approval(db_session, telephony_se
 
     with (
         patch(
-            "src.services.ai.engine.ai_engine.analyze_interaction",
+            "src.core.ai.engine.ai_engine.analyze_interaction",
             new=AsyncMock(return_value=mock_analysis_result),
         ),
         patch(
-            "src.services.call_copilot_service.retrieve_relevant_chunks",
+            "src.modules.active_closing.call_copilot_service.retrieve_relevant_chunks",
             new=AsyncMock(return_value=[]),
         ),
     ):
@@ -187,7 +189,7 @@ async def test_call_copilot_routing_to_pending_approval(db_session, telephony_se
 @pytest.mark.asyncio
 async def test_call_copilot_scheduling_delayed_whatsapp(db_session, telephony_setup):
     user, phone = telephony_setup
-    from src.services.call_copilot_service import call_copilot_service
+    from src.modules.active_closing.call_copilot_service import call_copilot_service
 
     mock_analysis_result = {
         "call_summary": "General inquiry regarding clinic operating hours.",
@@ -202,14 +204,16 @@ async def test_call_copilot_scheduling_delayed_whatsapp(db_session, telephony_se
 
     with (
         patch(
-            "src.services.ai.engine.ai_engine.analyze_interaction",
+            "src.core.ai.engine.ai_engine.analyze_interaction",
             new=AsyncMock(return_value=mock_analysis_result),
         ),
         patch(
-            "src.services.call_copilot_service.retrieve_relevant_chunks",
+            "src.modules.active_closing.call_copilot_service.retrieve_relevant_chunks",
             new=AsyncMock(return_value=[]),
         ),
-        patch("src.tasks.telephony_tasks.send_post_call_whatsapp.apply_async") as mock_apply_async,
+        patch(
+            "src.modules.active_closing.telephony_tasks.send_post_call_whatsapp.apply_async"
+        ) as mock_apply_async,
     ):
         analysis = await call_copilot_service.analyze_and_route_call(
             db=db_session,
@@ -256,10 +260,15 @@ def test_temp_audio_file_cleanup_on_exception():
     mock_client.__aexit__ = AsyncMock(return_value=None)
 
     with (
-        patch("src.tasks.telephony_tasks.tempfile.NamedTemporaryFile", side_effect=_tracking_temp),
-        patch("src.tasks.telephony_tasks.httpx.AsyncClient", return_value=mock_client),
         patch(
-            "src.tasks.telephony_tasks.whisper_service.transcribe_local_file",
+            "src.modules.active_closing.telephony_tasks.tempfile.NamedTemporaryFile",
+            side_effect=_tracking_temp,
+        ),
+        patch(
+            "src.modules.active_closing.telephony_tasks.httpx.AsyncClient", return_value=mock_client
+        ),
+        patch(
+            "src.modules.active_closing.telephony_tasks.whisper_service.transcribe_local_file",
             new=AsyncMock(side_effect=RuntimeError("Whisper crash")),
         ),
         patch.object(

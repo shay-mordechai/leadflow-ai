@@ -3,9 +3,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from src.services.ai.prompt_builder import PromptBuilder
-from src.services.rag.chunker import chunk_document_text
-from src.services.rag.retriever import retrieve_relevant_chunks
+from src.core.ai.prompt_builder import PromptBuilder
+from src.core.ai.rag.chunker import chunk_document_text
+from src.core.ai.rag.retriever import retrieve_relevant_chunks
 
 
 def test_chunker_structure_and_pricing_tables():

@@ -11,11 +11,11 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import ProgrammingError
 
-from src.config import settings
-from src.database.session import (
+from src.core.config import settings
+from src.core.database.session import (
     current_tenant_id_var,
 )
-from src.tasks.marketing_advisor import (
+from src.modules.fast_response.marketing_advisor import (
     analyze_tenant_marketing,
     deliver_marketing_digest,
 )
@@ -26,13 +26,13 @@ def test_marketing_advisor_celery_routing_and_beat_schedule():
     """Verify Marketing Advisor tasks are routed to the correct queues and scheduled in Celery Beat."""
     routes = celery_app.conf.task_routes
     assert routes is not None
-    assert routes.get("src.tasks.marketing_advisor.dispatch_weekly_marketing_digests") == {
+    assert routes.get(
+        "src.modules.fast_response.marketing_advisor.dispatch_weekly_marketing_digests"
+    ) == {"queue": "rag_read"}
+    assert routes.get("src.modules.fast_response.marketing_advisor.analyze_tenant_marketing") == {
         "queue": "rag_read"
     }
-    assert routes.get("src.tasks.marketing_advisor.analyze_tenant_marketing") == {
-        "queue": "rag_read"
-    }
-    assert routes.get("src.tasks.marketing_advisor.deliver_marketing_digest") == {
+    assert routes.get("src.modules.fast_response.marketing_advisor.deliver_marketing_digest") == {
         "queue": "mutations"
     }
 
@@ -41,7 +41,7 @@ def test_marketing_advisor_celery_routing_and_beat_schedule():
     assert "weekly-marketing-advisor-digest" in schedule
     assert (
         schedule["weekly-marketing-advisor-digest"]["task"]
-        == "src.tasks.marketing_advisor.dispatch_weekly_marketing_digests"
+        == "src.modules.fast_response.marketing_advisor.dispatch_weekly_marketing_digests"
     )
 
 
@@ -51,7 +51,9 @@ def test_tenant_context_binding_and_cleanup_in_marketing_tasks():
     tenant_uuid = str(uuid.uuid4())
 
     # Test analyze_tenant_marketing context restoration under exception
-    with patch("src.tasks.marketing_advisor.ReadOnlySessionLocal") as mock_session_local:
+    with patch(
+        "src.modules.fast_response.marketing_advisor.ReadOnlySessionLocal"
+    ) as mock_session_local:
         mock_session_local.side_effect = RuntimeError("DB Connection Error")
         with pytest.raises(RuntimeError, match="DB Connection Error"):
             analyze_tenant_marketing(tenant_uuid)
@@ -96,7 +98,8 @@ def test_deliver_marketing_digest_creates_audit_log(mocker):
     tenant_id = uuid.uuid4()
 
     mocker.patch(
-        "src.services.communication.whatsapp.whatsapp_adapter.send_message", return_value=True
+        "src.modules.integrations.adapters.whatsapp.whatsapp_adapter.send_message",
+        return_value=True,
     )
 
     try:

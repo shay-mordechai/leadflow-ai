@@ -13,12 +13,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 from starlette.requests import Request
 
-from src.config import Settings, settings, validate_config
-from src.database.models import Lead, MediaInteraction, Message, User
-from src.database.session import Base, get_db
+from src.core.config import Settings, settings, validate_config
+from src.core.database.models import Lead, MediaInteraction, Message, User
+from src.core.database.session import Base, get_db
+from src.core.security import dependencies
+from src.modules.fast_response import retention_tasks
 from src.routers import auth, sessions
-from src.security import dependencies
-from src.tasks import retention_tasks
 
 
 def test_production_configuration_rejects_disk_env_file(
@@ -51,7 +51,20 @@ def test_production_configuration_accepts_external_secret_without_env_file(
     """Vulnerability: In-Memory Secrets; production configuration must support environment-injected secrets."""
     monkeypatch.chdir(tmp_path)
 
-    validate_config(Settings(APP_ENV="production", SECRET_KEY="secure-production-key-" * 3))
+    validate_config(
+        Settings(
+            APP_ENV="production",
+            SECRET_KEY="secure-production-key-" * 3,
+            ALLOWED_HOSTS="my-leads.app",
+            ENCRYPTION_KEY="external-test-encryption-key",
+            DATABASE_URL="postgresql+asyncpg://production:external-test-password@db/leadflow_prod",
+            BASE_URL="https://my-leads.app",
+            WHATSAPP_VERIFY_TOKEN="external-test-verify-token",
+            WHATSAPP_APP_SECRET="external-test-meta-secret",
+            TWILIO_AUTH_TOKEN="external-test-twilio-token",
+            ALERT_WEBHOOK_SECRET="external-test-alert-secret",
+        )
+    )
 
 
 def test_otp_consumption_is_atomic_and_single_use() -> None:
@@ -169,7 +182,7 @@ def test_rate_limit_uses_valid_cloudflare_ip_only_from_trusted_peer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Vulnerability: Proxy IP Spoofing; forwarded client IPs are trusted only from configured proxies."""
-    from src.security.rate_limiter import get_real_ip
+    from src.core.security.rate_limiter import get_real_ip
 
     monkeypatch.setattr(settings, "TRUSTED_PROXY_IPS", ["127.0.0.1"], raising=False)
     headers = [(b"cf-connecting-ip", b"198.51.100.27")]
@@ -182,7 +195,7 @@ def test_rate_limit_rejects_malformed_forwarded_ip(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Vulnerability: Proxy IP Spoofing; malformed proxy headers must fall back to the socket peer."""
-    from src.security.rate_limiter import get_real_ip
+    from src.core.security.rate_limiter import get_real_ip
 
     monkeypatch.setattr(settings, "TRUSTED_PROXY_IPS", ["127.0.0.1"], raising=False)
 

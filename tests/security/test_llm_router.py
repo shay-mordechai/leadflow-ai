@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from src.services.llm_router import (
+from src.core.ai.llm_router import (
     GeminiTieredRouter,
     TaskComplexity,
     TenantBudgetExceededError,

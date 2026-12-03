@@ -3,8 +3,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.routers.webhooks import meshulam, twilio, whatsapp
-from src.security.pii import hash_identifier, mask_body, mask_phone
+from src.core.security.pii import hash_identifier, mask_body, mask_phone
+from src.modules.integrations.webhooks import meshulam, twilio, whatsapp
 
 app = FastAPI()
 app.include_router(twilio.router, prefix="/webhooks/twilio")

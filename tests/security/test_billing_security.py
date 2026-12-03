@@ -10,7 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from src.database.models import (
+from src.core.database.models import (
     AuditLog,
     KnowledgeDocument,
     PaymentTransaction,
@@ -18,11 +18,11 @@ from src.database.models import (
     SubscriptionStatus,
     User,
 )
-from src.database.session import Base, get_db
+from src.core.database.session import Base, get_db
+from src.core.security.dependencies import get_current_user
+from src.core.security.hashing import get_hash
 from src.main import app
-from src.routers.webhooks import meshulam
-from src.security.dependencies import get_current_user
-from src.security.hashing import get_hash
+from src.modules.integrations.webhooks import meshulam
 
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
 
@@ -184,11 +184,11 @@ def test_meshulam_webhook_auto_assigns_phone_number(client, db_session, tenant_u
     with (
         patch.object(meshulam.settings, "MESHULAM_API_KEY", api_key),
         patch(
-            "src.routers.webhooks.meshulam.number_aggregator.find_cheapest_number",
+            "src.modules.integrations.webhooks.meshulam.number_aggregator.find_cheapest_number",
             return_value={"number": "+972501234567", "provider": "twilio", "price_monthly": 10.0},
         ),
         patch(
-            "src.routers.webhooks.meshulam.number_aggregator.provision_number",
+            "src.modules.integrations.webhooks.meshulam.number_aggregator.provision_number",
             return_value="PN_mock_sid",
         ),
     ):
@@ -230,7 +230,7 @@ def test_meshulam_webhook_provisioning_fallback_when_no_numbers(client, db_sessi
     with (
         patch.object(meshulam.settings, "MESHULAM_API_KEY", api_key),
         patch(
-            "src.routers.webhooks.meshulam.number_aggregator.find_cheapest_number",
+            "src.modules.integrations.webhooks.meshulam.number_aggregator.find_cheapest_number",
             return_value=None,
         ),
     ):
@@ -258,11 +258,11 @@ def test_grow_webhook_auto_assigns_phone_number(client, db_session, tenant_user)
 
     with (
         patch(
-            "src.routers.billing.checkout.number_aggregator.find_cheapest_number",
+            "src.modules.integrations.webhooks.billing.checkout.number_aggregator.find_cheapest_number",
             return_value={"number": "+972507778888", "provider": "twilio", "price_monthly": 10.0},
         ),
         patch(
-            "src.routers.billing.checkout.number_aggregator.provision_number",
+            "src.modules.integrations.webhooks.billing.checkout.number_aggregator.provision_number",
             return_value="PN_grow_sid",
         ),
     ):
@@ -289,11 +289,11 @@ def test_zero_cost_coupon_auto_assigns_phone_number(client, db_session, tenant_u
 
     with (
         patch(
-            "src.routers.billing.checkout.number_aggregator.find_cheapest_number",
+            "src.modules.integrations.webhooks.billing.checkout.number_aggregator.find_cheapest_number",
             return_value={"number": "+972509990000", "provider": "twilio", "price_monthly": 10.0},
         ),
         patch(
-            "src.routers.billing.checkout.number_aggregator.provision_number",
+            "src.modules.integrations.webhooks.billing.checkout.number_aggregator.provision_number",
             return_value="PN_coupon_sid",
         ),
     ):

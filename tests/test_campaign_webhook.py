@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError as RedisConnectionError
 
-from src.routers.webhooks import campaign
+from src.modules.integrations.webhooks import campaign
 
 
 class InMemoryRedis:

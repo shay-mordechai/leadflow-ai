@@ -10,7 +10,7 @@ from collections.abc import Sequence
 
 import sqlalchemy as sa
 
-import src.database.session
+import src.core.database.session
 from alembic import op
 
 revision: str = "20261203_lead_warming_lifecycle"
@@ -23,9 +23,9 @@ def upgrade() -> None:
     # 1. Create appointments table
     op.create_table(
         "appointments",
-        sa.Column("id", src.database.session.GUID(), nullable=False),
-        sa.Column("user_id", src.database.session.GUID(), nullable=False),
-        sa.Column("lead_id", src.database.session.GUID(), nullable=False),
+        sa.Column("id", src.core.database.session.GUID(), nullable=False),
+        sa.Column("user_id", src.core.database.session.GUID(), nullable=False),
+        sa.Column("lead_id", src.core.database.session.GUID(), nullable=False),
         sa.Column("scheduled_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("status", sa.String(), nullable=False, server_default=sa.text("'CONFIRMED'")),
         sa.Column("service_name", sa.String(), nullable=True),
@@ -72,7 +72,7 @@ def upgrade() -> None:
 
     # 3. Add lifecycle columns to call_analyses
     with op.batch_alter_table("call_analyses", schema=None) as batch_op:
-        batch_op.add_column(sa.Column("lead_id", src.database.session.GUID(), nullable=True))
+        batch_op.add_column(sa.Column("lead_id", src.core.database.session.GUID(), nullable=True))
         batch_op.add_column(
             sa.Column("outcome", sa.String(), server_default=sa.text("'UNKNOWN'"), nullable=True)
         )

@@ -6,11 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from src.database.models import AIAgent, BusinessProfile, User
-from src.database.session import get_db
-from src.schemas.user import AIAgentSchema, AISettingsSchema
-from src.security.audit import audit_service
-from src.security.dependencies import get_current_user
+from src.core.database.models import AIAgent, BusinessProfile, User
+from src.core.database.session import get_db
+from src.core.schemas.user import AIAgentSchema, AISettingsSchema
+from src.core.security.audit import audit_service
+from src.core.security.dependencies import get_current_user
 
 router = APIRouter(tags=["AI Configuration"])
 logger = logging.getLogger("LeadFlowSystem")
@@ -192,7 +192,7 @@ async def simulate_ai_chat(
             )
 
         # Lazy load the Agent Harness to prevent circular imports
-        from src.services.ai.harness import agent_harness
+        from src.core.ai.harness import agent_harness
 
         biz = current_user.business_profile
         b_type = biz.business_type if biz else current_user.business_type or "General"

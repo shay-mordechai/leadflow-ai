@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
-from src.services.marketing.content_discovery import (
+from src.modules.fast_response.marketing.content_discovery import (
     BrandDNA,
     SearchHit,
     discover_content_candidates,
@@ -76,7 +76,7 @@ def test_generate_search_keywords_parses_bilingual_llm_output():
         ensure_ascii=False,
     )
     with patch(
-        "src.services.marketing.content_discovery.ai_engine.generate_raw_analysis",
+        "src.modules.fast_response.marketing.content_discovery.ai_engine.generate_raw_analysis",
         return_value={"reply_text": f"```json\n{fake_json}\n```"},
     ):
         keywords = generate_search_keywords(brand, max_keywords=5)
@@ -141,7 +141,7 @@ async def test_discover_candidates_deduplicates_caps_queries_and_blocks_hallucin
     )
 
     with patch(
-        "src.services.marketing.content_discovery.ai_engine.generate_raw_analysis",
+        "src.modules.fast_response.marketing.content_discovery.ai_engine.generate_raw_analysis",
         return_value={"reply_text": llm_response},
     ):
         candidates = await discover_content_candidates(

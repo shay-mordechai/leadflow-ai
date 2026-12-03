@@ -7,10 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr
 from sqlalchemy.orm import Session
 
-from src.database.models import Lead, LeadStatus, PlanTier, User, UserRole
-from src.database.session import get_db
-from src.security.dependencies import get_current_user
-from src.security.hashing import get_password_hash
+from src.core.database.models import Lead, LeadStatus, PlanTier, User, UserRole
+from src.core.database.session import get_db
+from src.core.security.dependencies import get_current_user
+from src.core.security.hashing import get_password_hash
 
 logger = logging.getLogger("LeadFlowSystem")
 

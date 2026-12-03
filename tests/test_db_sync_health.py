@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.database.session import get_db
+from src.core.database.session import get_db
 from src.routers.health import router
 
 
