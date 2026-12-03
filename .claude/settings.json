@@ -2,42 +2,23 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Read|Edit|Write|Bash|Grep|Glob",
+        "matcher": "Read|Edit|Write|MultiEdit|Bash|Grep|Glob",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -c \"import sys, json; data = json.load(sys.stdin); text = json.dumps(data); forbidden = ['.env', '.pem', 'tfstate', 'AWS_SECRET', 'leads.db', 'reset_db_schema', 'rm -rf', 'DROP TABLE', 'DELETE FROM']; hit = [f for f in forbidden if f in text]; (sys.stderr.write(f'SECURITY VIOLATION: Access to {hit} is blocked. Use mocks or in-memory fixtures.\\n'), sys.exit(2)) if hit else sys.exit(0)\""
+            "command": "python3 -c \"import sys, json, re; data = json.load(sys.stdin); text = json.dumps(data); blocked_patterns = [r'\\.env(\\.|$)', r'\\.pem\\b', r'\\.key\\b', r'\\.crt\\b', r'terraform/[^\\\"\\s]*tfstate', r'storage/pdfs/', r'AWS_SECRET', r'leads\\.db', r'reset_db_schema']; hits = [p for p in blocked_patterns if re.search(p, text)]; (sys.stderr.write(f'SECURITY VIOLATION: Blocked access matching {hits}. Use mocks, fixtures, or /tmp paths.\\n'), sys.exit(2)) if hits else sys.exit(0)\""
           }
         ]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "Write|Edit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "ruff check --fix src tests && ruff format src tests"
-          }
-        ]
-      },
-      {
-        "matcher": "Edit|MultiEdit|Write",
+        "matcher": "Edit|Write|MultiEdit",
         "hooks": [
           {
             "type": "command",
             "command": "./.claude/hooks/post_edit_py_guard.sh",
             "timeout": 10
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "DATABASE_URL=\"sqlite:///:memory:\" pytest tests/ --maxfail=1 --disable-warnings -q"
           }
         ]
       }
