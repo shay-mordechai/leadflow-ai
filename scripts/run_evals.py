@@ -295,9 +295,9 @@ def main():
         with open(report_path, "w", encoding="utf-8") as f:
             json.dump(report, f, ensure_ascii=False, indent=2)
 
-        if pass_rate < 95.0:
+        if pass_rate < 100.0:
             print(
-                f"❌ Offline evaluation pass rate {pass_rate:.1f}% is below required 95.0% threshold."
+                f"❌ Offline evaluation pass rate {pass_rate:.1f}% is below required 100.0% threshold."
             )
             sys.exit(1)
         else:

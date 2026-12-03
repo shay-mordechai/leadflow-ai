@@ -50,7 +50,7 @@ class AgentHarness:
     def __init__(self) -> None:
         client = genai.Client(
             api_key=settings.GOOGLE_API_KEY,
-            http_options=types.HttpOptions(timeout=15000),
+            http_options=types.HttpOptions(timeout=7000),
         )
         redis_client = None
         try:
@@ -120,6 +120,14 @@ class AgentHarness:
                     f"Failed to build tenant tools (proceeding without tools): {tool_err}"
                 )
 
+        effective_complexity = complexity
+        if tools:
+            effective_complexity = TaskComplexity.HIGH
+        elif not conversation_history and complexity == TaskComplexity.STANDARD:
+            effective_complexity = TaskComplexity.LOW
+        elif len(conversation_history) >= 6:
+            effective_complexity = TaskComplexity.HIGH
+
         system_instruction = PromptBuilder.build_system_instruction(
             business_type=business_type,
             business_name=business_name,
@@ -134,7 +142,7 @@ class AgentHarness:
                 from src.core.ai.rag.retriever import retrieve_relevant_chunks
 
                 retrieved_chunks = await retrieve_relevant_chunks(
-                    db, tenant_id, effective_text, top_k=4, min_score=0.25
+                    db, tenant_id, effective_text, top_k=4, min_score=0.012
                 )
             except Exception as rag_err:
                 logger.warning(f"Failed to retrieve tenant knowledge chunks: {rag_err}")
@@ -203,7 +211,7 @@ class AgentHarness:
             response = await self.router.route_and_generate(
                 tenant_id=tenant_id,
                 prompt=lead_turn_prompt,
-                complexity=complexity,
+                complexity=effective_complexity,
                 response_schema=WhatsAppAgentResponse,
                 system_instruction=system_instruction,
                 tools=tools if tools else None,
@@ -236,7 +244,7 @@ class AgentHarness:
             if total_tokens == 0:
                 total_tokens = prompt_tokens + completion_tokens
 
-            primary_model, _ = self.router.select_models(complexity)
+            primary_model, _ = self.router.select_models(effective_complexity)
             input_rate = 0.075 / 1_000_000
             output_rate = 0.30 / 1_000_000
             est_cost = (prompt_tokens * input_rate) + (completion_tokens * output_rate)
@@ -265,9 +273,9 @@ class AgentHarness:
                     total_tokens=total_tokens,
                     estimated_cost_usd=round(est_cost, 7),
                     latency_ms=round(latency_ms, 2),
-                    complexity=complexity.value
-                    if hasattr(complexity, "value")
-                    else str(complexity),
+                    complexity=effective_complexity.value
+                    if hasattr(effective_complexity, "value")
+                    else str(effective_complexity),
                     cache_hit=False,
                     source_action="whatsapp_agent",
                     redis_client=self.router.redis,
@@ -345,7 +353,7 @@ class AgentHarness:
             # Record PII-safe AI turn trace
             from src.core.ai.tracing import record_ai_turn_trace
 
-            primary_model, _ = self.router.select_models(complexity)
+            primary_model, _ = self.router.select_models(effective_complexity)
             est_tokens = len(lead_turn_prompt) // 4
             record_ai_turn_trace(
                 tenant_id=tenant_id,

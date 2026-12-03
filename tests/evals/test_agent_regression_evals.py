@@ -150,6 +150,7 @@ def test_tiered_router_model_selection():
     primary_low, _ = router.select_models(TaskComplexity.LOW)
     assert primary_low == GeminiTieredRouter.MODEL_LITE
     primary_std, _ = router.select_models(TaskComplexity.STANDARD)
-    assert primary_std == GeminiTieredRouter.MODEL_FLASH
-    primary_high, _ = router.select_models(TaskComplexity.HIGH)
+    assert primary_std == GeminiTieredRouter.MODEL_LITE
+    primary_high, fallback_high = router.select_models(TaskComplexity.HIGH)
     assert primary_high == GeminiTieredRouter.MODEL_FLASH
+    assert fallback_high == GeminiTieredRouter.MODEL_LITE

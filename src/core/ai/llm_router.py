@@ -16,6 +16,9 @@ class TaskComplexity(str, Enum):
     HIGH = "high"  # Complex sales negotiation -> gemini-flash-latest (with fallback)
 
 
+GEMINI_REQUEST_TIMEOUT_MS = 7_000
+
+
 class TenantBudgetExceededError(Exception):
     """Raised when a tenant exceeds their allocated monthly token quota."""
 
@@ -34,7 +37,7 @@ class GeminiTieredRouter:
     """
 
     MODEL_LITE = "gemini-flash-lite-latest"
-    MODEL_FLASH = "gemini-flash-lite-latest"
+    MODEL_FLASH = "gemini-flash-latest"
 
     def __init__(self, gemini_client: GeminiClientProtocol, redis_client: Any = None) -> None:
         self.gemini = gemini_client
@@ -43,7 +46,9 @@ class GeminiTieredRouter:
         self._local_usage: dict[str, int] = {}
 
     def select_models(self, complexity: TaskComplexity) -> tuple[str, str]:
-        """Returns (primary_model, fallback_model) strictly locked to gemini-flash-lite-latest."""
+        """Select the lowest-latency model that can safely handle the task."""
+        if complexity == TaskComplexity.HIGH:
+            return (self.MODEL_FLASH, self.MODEL_LITE)
         return (self.MODEL_LITE, self.MODEL_LITE)
 
     async def verify_and_record_budget(

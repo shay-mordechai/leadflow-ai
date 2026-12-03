@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from src.core.ai.prompt_builder import PromptBuilder
+from src.core.ai.rag import retriever
 from src.core.ai.rag.chunker import chunk_document_text
 from src.core.ai.rag.retriever import retrieve_relevant_chunks
 
@@ -61,3 +62,45 @@ async def test_cross_tenant_rag_isolation():
     )
     assert results == []
     db_mock.scalars.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_hybrid_rrf_ranks_hebrew_price_and_abstains_gibberish(monkeypatch):
+    """Verifies lexical and semantic RRF ranks a Hebrew price row and rejects no-match input."""
+    price_chunk = MagicMock(
+        id="price-1",
+        section_title="מחירון",
+        content='עלות טיפול פנים: 350 ש"ח',
+        embedding_json=[1.0, 0.0],
+    )
+    unrelated_chunk = MagicMock(
+        id="hours-1",
+        section_title="שעות פעילות",
+        content="ימי פעילות: ראשון עד חמישי",
+        embedding_json=[0.0, 1.0],
+    )
+
+    db_mock = AsyncMock()
+    db_mock.scalars = AsyncMock(return_value=MagicMock(all=lambda: [price_chunk, unrelated_chunk]))
+
+    async def mock_embedding(text):
+        if "טיפול" in text or "עלות" in text:
+            return [1.0, 0.0]
+        return [0.0, 0.0]
+
+    monkeypatch.setattr(retriever, "generate_embedding", mock_embedding)
+
+    price_results = await retrieve_relevant_chunks(
+        db_mock,
+        tenant_id="tenant_clinic",
+        query="מה עלות טיפול פנים?",
+    )
+    assert price_results
+    assert price_results[0]["chunk_id"] == "price-1"
+
+    gibberish_results = await retrieve_relevant_chunks(
+        db_mock,
+        tenant_id="tenant_clinic",
+        query="asdfghjkl random gibberish",
+    )
+    assert gibberish_results == []
