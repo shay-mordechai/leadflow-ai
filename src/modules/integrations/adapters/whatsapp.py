@@ -2,6 +2,7 @@
 import logging
 import os
 import tempfile
+from typing import Any
 
 import requests
 
@@ -14,6 +15,36 @@ GRAPH_HOST = "https://graph.facebook.com"
 
 def _digits_only(phone: str) -> str:
     return "".join(ch for ch in (phone or "") if ch.isdigit())
+
+
+def build_interactive_buttons_payload(body: str, buttons: list[dict[str, str]]) -> dict[str, Any]:
+    """Build a native WhatsApp quick-reply message payload."""
+    body = (body or "").strip()
+    if not body or not 1 <= len(buttons) <= 3:
+        raise ValueError("Interactive button messages require body text and one to three buttons")
+
+    replies = []
+    seen_ids = set()
+    for button in buttons:
+        button_id = str(button.get("id") or "").strip()
+        title = str(button.get("title") or "").strip()
+        if not button_id or len(button_id) > 256 or not title or len(title) > 20:
+            raise ValueError(
+                "Interactive buttons require an ID and a title of at most 20 characters"
+            )
+        if button_id in seen_ids:
+            raise ValueError("Interactive button IDs must be unique")
+        seen_ids.add(button_id)
+        replies.append({"type": "reply", "reply": {"id": button_id, "title": title}})
+
+    return {
+        "type": "interactive",
+        "interactive": {
+            "type": "button",
+            "body": {"text": body},
+            "action": {"buttons": replies},
+        },
+    }
 
 
 class WhatsAppAdapter:
@@ -51,6 +82,7 @@ class WhatsAppAdapter:
         body_params: list[str] | None = None,
         phone_number_id: str | None = None,
         access_token: str | None = None,
+        template_components: list[dict[str, Any]] | None = None,
     ) -> bool:
         """
         Sends an approved Meta WhatsApp template message via Cloud API (Graph API v21.0).
@@ -86,6 +118,7 @@ class WhatsAppAdapter:
                     "parameters": parameters_list,
                 }
             )
+        components.extend(template_components or [])
 
         payload = {
             "messaging_product": "whatsapp",
@@ -124,6 +157,262 @@ class WhatsAppAdapter:
             return False
         except Exception as exc:
             logger.error("Unexpected Graph template send error: %s", exc)
+            return False
+
+    def send_interactive_buttons(
+        self,
+        to_phone: str,
+        body: str,
+        buttons: list[dict[str, str]],
+        *,
+        service_window_open: bool,
+        template_name: str | None = None,
+        language_code: str = "he",
+        body_params: list[str] | None = None,
+        phone_number_id: str | None = None,
+        access_token: str | None = None,
+    ) -> bool:
+        """Send native quick replies in-window, or an approved template otherwise."""
+        try:
+            interactive_payload = build_interactive_buttons_payload(body, buttons)
+        except (AttributeError, TypeError, ValueError) as exc:
+            logger.warning("Refusing invalid interactive button message: %s", exc)
+            return False
+
+        if not service_window_open:
+            template_components = [
+                {
+                    "type": "button",
+                    "sub_type": "quick_reply",
+                    "index": str(index),
+                    "parameters": [{"type": "payload", "payload": button["id"]}],
+                }
+                for index, button in enumerate(buttons)
+            ]
+            return self.send_template_message(
+                to_phone=to_phone,
+                template_name=template_name or "",
+                language_code=language_code,
+                body_params=body_params,
+                phone_number_id=phone_number_id,
+                access_token=access_token,
+                template_components=template_components,
+            )
+
+        return self._send_message_payload(
+            to_phone,
+            interactive_payload,
+            phone_number_id=phone_number_id,
+            access_token=access_token,
+            message_kind="interactive button",
+        )
+
+    def send_interactive_list(
+        self,
+        to_phone: str,
+        body: str,
+        button_title: str,
+        sections: list[dict[str, Any]],
+        *,
+        service_window_open: bool,
+        template_name: str | None = None,
+        language_code: str = "he",
+        body_params: list[str] | None = None,
+        phone_number_id: str | None = None,
+        access_token: str | None = None,
+    ) -> bool:
+        """Send a native list menu in-window, or an approved template otherwise."""
+        body = (body or "").strip()
+        button_title = (button_title or "").strip()
+        row_count = sum(len(section.get("rows", [])) for section in sections)
+        if not body or not button_title or len(button_title) > 20 or not sections or row_count > 10:
+            logger.warning("Refusing invalid interactive list message.")
+            return False
+
+        for section in sections:
+            if not section.get("title") or len(section["title"]) > 24 or not section.get("rows"):
+                logger.warning("Refusing interactive list with an invalid section.")
+                return False
+            for row in section["rows"]:
+                if (
+                    not row.get("id")
+                    or not row.get("title")
+                    or len(row["title"]) > 24
+                    or len(row.get("description", "")) > 72
+                ):
+                    logger.warning("Refusing interactive list with an invalid row.")
+                    return False
+
+        if not service_window_open:
+            return self.send_template_message(
+                to_phone=to_phone,
+                template_name=template_name or "",
+                language_code=language_code,
+                body_params=body_params,
+                phone_number_id=phone_number_id,
+                access_token=access_token,
+            )
+
+        payload = {
+            "type": "interactive",
+            "interactive": {
+                "type": "list",
+                "body": {"text": body},
+                "action": {
+                    "button": button_title,
+                    "sections": sections,
+                },
+            },
+        }
+        return self._send_message_payload(
+            to_phone,
+            payload,
+            phone_number_id=phone_number_id,
+            access_token=access_token,
+            message_kind="interactive list",
+        )
+
+    def send_whatsapp_flow(
+        self,
+        to_phone: str,
+        body: str,
+        flow_id: str,
+        flow_token: str,
+        *,
+        flow_cta: str = "Continue",
+        first_screen: str = "WELCOME",
+        flow_action_data: dict[str, Any] | None = None,
+        service_window_open: bool,
+        template_name: str | None = None,
+        language_code: str = "he",
+        body_params: list[str] | None = None,
+        phone_number_id: str | None = None,
+        access_token: str | None = None,
+    ) -> bool:
+        """Launch a WhatsApp Flow in-window or through its approved Flow template."""
+        body = (body or "").strip()
+        flow_id = (flow_id or "").strip()
+        flow_token = (flow_token or "").strip()
+        flow_cta = (flow_cta or "").strip()
+        first_screen = (first_screen or "").strip()
+        if (
+            not body
+            or not flow_id
+            or not flow_token
+            or not flow_cta
+            or len(flow_cta) > 20
+            or not first_screen
+        ):
+            logger.warning("Refusing invalid WhatsApp Flow message.")
+            return False
+
+        if not service_window_open:
+            return self.send_template_message(
+                to_phone=to_phone,
+                template_name=template_name or "",
+                language_code=language_code,
+                body_params=body_params,
+                phone_number_id=phone_number_id,
+                access_token=access_token,
+                template_components=[
+                    {
+                        "type": "button",
+                        "sub_type": "flow",
+                        "index": "0",
+                        "parameters": [
+                            {
+                                "type": "action",
+                                "action": {
+                                    "flow_token": flow_token,
+                                    "flow_action_data": flow_action_data or {},
+                                },
+                            }
+                        ],
+                    }
+                ],
+            )
+
+        payload = {
+            "type": "interactive",
+            "interactive": {
+                "type": "flow",
+                "body": {"text": body},
+                "action": {
+                    "name": "flow",
+                    "parameters": {
+                        "flow_message_version": "3",
+                        "flow_id": flow_id,
+                        "flow_token": flow_token,
+                        "flow_cta": flow_cta,
+                        "flow_action": "navigate",
+                        "flow_action_payload": {
+                            "screen": first_screen,
+                            "data": flow_action_data or {},
+                        },
+                    },
+                },
+            },
+        }
+        return self._send_message_payload(
+            to_phone,
+            payload,
+            phone_number_id=phone_number_id,
+            access_token=access_token,
+            message_kind="WhatsApp Flow",
+        )
+
+    def _send_message_payload(
+        self,
+        to_phone: str,
+        message_payload: dict[str, Any],
+        *,
+        phone_number_id: str | None,
+        access_token: str | None,
+        message_kind: str,
+    ) -> bool:
+        token, phone_id = self._credentials(access_token, phone_number_id)
+        clean_phone = _digits_only(to_phone)
+        if not clean_phone:
+            logger.warning("Refusing %s send: missing destination phone.", message_kind)
+            return False
+        if not token or not phone_id:
+            if self._is_production():
+                logger.error(
+                    "Graph API credentials missing in production; %s not sent.", message_kind
+                )
+                return False
+            logger.warning("[DEV MOCK] Meta credentials missing. Would send %s.", message_kind)
+            return True
+
+        url = f"{GRAPH_HOST}/{self.api_version}/{phone_id}/messages"
+        payload = {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": clean_phone,
+            **message_payload,
+        }
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        }
+        try:
+            response = requests.post(url, json=payload, headers=headers, timeout=30)
+            if response.status_code >= 400:
+                logger.error(
+                    "Graph API %s send failed (status=%s); response body redacted.",
+                    message_kind,
+                    response.status_code,
+                )
+                return False
+            data = response.json() if response.content else {}
+            message_id = (data.get("messages") or [{}])[0].get("id")
+            logger.info("Graph WhatsApp %s sent (id=%s)", message_kind, message_id)
+            return True
+        except requests.exceptions.RequestException as exc:
+            logger.error("Network error sending Graph WhatsApp %s: %s", message_kind, exc)
+            return False
+        except Exception as exc:
+            logger.error("Unexpected Graph WhatsApp %s send error: %s", message_kind, exc)
             return False
 
     def send_proactive_lead_welcome(

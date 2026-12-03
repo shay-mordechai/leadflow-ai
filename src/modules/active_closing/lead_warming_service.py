@@ -111,17 +111,27 @@ async def trigger_pre_call_micro_diagnosis(tenant_id: str, lead_id: str) -> bool
         lead_name = lead.name or "יקר/ה"
         template_name = getattr(settings, "WHATSAPP_DIAGNOSTIC_TEMPLATE", "pre_call_diagnosis_he")
 
-        success = whatsapp_adapter.send_template_message(
-            to_phone=lead.phone_number,
-            template_name=template_name,
-            language_code="he",
-            body_params=[lead_name, question, b_name],
-        )
-        if not success:
-            fallback_text = (
-                f"היי {lead_name}, כדי שנוכל להתאים את המענה המדויק ב-{b_name}: {question}"
+        flow_id = getattr(settings, "WHATSAPP_QUALIFICATION_FLOW_ID", None)
+        if flow_id:
+            flow_template = getattr(settings, "WHATSAPP_QUALIFICATION_FLOW_TEMPLATE", template_name)
+            success = whatsapp_adapter.send_whatsapp_flow(
+                to_phone=lead.phone_number,
+                body=f"היי {lead_name}, נתחיל באבחון קצר לקראת השיחה.",
+                flow_id=flow_id,
+                flow_token=str(lead.id),
+                flow_cta="המשך",
+                service_window_open=False,
+                template_name=flow_template,
+                language_code="he",
+                body_params=[lead_name, question, b_name],
             )
-            success = whatsapp_adapter.send_message(to_phone=lead.phone_number, text=fallback_text)
+        else:
+            success = whatsapp_adapter.send_template_message(
+                to_phone=lead.phone_number,
+                template_name=template_name,
+                language_code="he",
+                body_params=[lead_name, question, b_name],
+            )
 
         if success:
             lead.diagnostic_question = question
@@ -129,6 +139,9 @@ async def trigger_pre_call_micro_diagnosis(tenant_id: str, lead_id: str) -> bool
             db.commit()
             logger.info(f"✅ Pre-call micro-diagnosis sent to lead {lead.id}")
             return True
+        logger.warning(
+            "Pre-call micro-diagnosis was not sent because the approved WhatsApp message failed."
+        )
         return False
     except Exception as exc:
         db.rollback()
@@ -237,6 +250,10 @@ def match_booking_slot_reply(
     Match short user replies (e.g. '1', '2', 'מחר', '10:00', 'חמישי') to proposed slots.
     """
     text_lower = (reply_text or "").strip().lower()
+    if text_lower in {"booking_slot_0", "slot_0"}:
+        return proposed_slots[0] if len(proposed_slots) > 0 else None
+    if text_lower in {"booking_slot_1", "slot_1"}:
+        return proposed_slots[1] if len(proposed_slots) > 1 else None
     if text_lower in {"1", "ראשון", "הראשון", "10:00", "מחר"}:
         return proposed_slots[0] if len(proposed_slots) > 0 else None
     if text_lower in {"2", "שני", "השני", "14:00", "מחרתיים"}:
@@ -246,3 +263,12 @@ def match_booking_slot_reply(
         if slot["time"] in text_lower or slot["date"] in text_lower:
             return slot
     return None
+
+
+def build_booking_quick_replies() -> list[dict[str, str]]:
+    """Return stable quick-reply IDs for the two proposed slots and an alternative."""
+    return [
+        {"id": "booking_slot_0", "title": "Slot 1"},
+        {"id": "booking_slot_1", "title": "Slot 2"},
+        {"id": "booking_slot_other", "title": "Other Time"},
+    ]
