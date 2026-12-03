@@ -148,7 +148,7 @@ Verify with:
 python3 scripts/run_evals.py --mode offline
 ./scripts/verify_harness.sh
 ```
-DONE!)
+DONE!
 
 ---
 ### Global Guardrails
