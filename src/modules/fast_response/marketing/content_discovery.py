@@ -9,6 +9,7 @@ from typing import Any, Protocol
 from urllib.parse import urlparse, urlunparse
 
 import httpx
+from pydantic import SecretStr
 
 from src.core.ai.engine import ai_engine
 from src.core.config import settings
@@ -239,7 +240,12 @@ class NullSearchProvider:
 
 def get_search_provider() -> SearchProvider:
     """Resolves the configured Search API provider based on environment settings."""
-    tavily_key = getattr(settings, "TAVILY_API_KEY", "") or os.getenv("TAVILY_API_KEY", "")
+    configured_tavily_key = getattr(settings, "TAVILY_API_KEY", None)
+    if isinstance(configured_tavily_key, SecretStr):
+        tavily_key = configured_tavily_key.get_secret_value()
+    else:
+        tavily_key = str(configured_tavily_key or "")
+    tavily_key = tavily_key or os.getenv("TAVILY_API_KEY", "")
     if tavily_key and not tavily_key.startswith("dummy"):
         return TavilySearchProvider(api_key=tavily_key)
 

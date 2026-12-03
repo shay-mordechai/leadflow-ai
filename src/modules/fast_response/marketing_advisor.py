@@ -6,6 +6,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import bleach
 from celery import shared_task
 
 from src.core.ai.engine import ai_engine
@@ -39,6 +40,7 @@ from src.modules.fast_response.marketing.strategy import (
     build_weekly_digest_prompt,
     build_whatsapp_discovery_preview,
 )
+from src.modules.integrations.adapters.tavily import search_market_research
 from src.modules.integrations.adapters.whatsapp import whatsapp_adapter
 
 logger = logging.getLogger("MarketingAdvisorTask")
@@ -47,6 +49,21 @@ logger = logging.getLogger("MarketingAdvisorTask")
 def _sanitize_untrusted_text(raw_text: str, max_len: int = 400) -> str:
     """Sanitizes untrusted DB/customer text to mitigate indirect prompt injection."""
     return sanitize_untrusted_text(raw_text, max_len=max_len)
+
+
+def _build_competitor_research(results: list[dict[str, str]]) -> str:
+    snippets = []
+    for result in results[:5]:
+        snippet = bleach.clean(
+            result.get("content", ""),
+            tags=[],
+            attributes={},
+            strip=True,
+        )
+        snippet = " ".join(snippet.split())[:600]
+        if snippet:
+            snippets.append(f"- {snippet}")
+    return "\n".join(snippets)
 
 
 def _build_brand_dna(tenant_user: User | None, profile: BusinessProfile | None) -> BrandDNA:
@@ -171,6 +188,11 @@ def analyze_tenant_marketing(tenant_id: str) -> dict[str, Any]:
             brand = _build_brand_dna(tenant_user, profile)
             business_name = brand.business_name
             products_services = _sanitize_untrusted_text(brand.products_services, max_len=800)
+            city_region = (
+                profile.location_service_area
+                if profile and profile.location_service_area
+                else next((lead.city for lead in recent_leads if lead.city), "")
+            )
 
             rag_rows = (
                 db.query(KnowledgeChunk)
@@ -225,6 +247,26 @@ def analyze_tenant_marketing(tenant_id: str) -> dict[str, Any]:
                 else "No recent customer questions recorded."
             )
 
+            research_query = " ".join(
+                part
+                for part in (
+                    _sanitize_untrusted_text(brand.business_type, 80),
+                    _sanitize_untrusted_text(city_region, 120),
+                    "market research competitors",
+                )
+                if part
+            )
+            competitor_research = ""
+            try:
+                market_results = asyncio.run(search_market_research(research_query))
+                competitor_research = _build_competitor_research(market_results)
+            except Exception as research_exc:
+                logger.warning(
+                    "Market research unavailable for tenant %s (%s).",
+                    tenant_id,
+                    type(research_exc).__name__,
+                )
+
             prompt = build_weekly_digest_prompt(
                 business_name=_sanitize_untrusted_text(brand.business_name, 120),
                 business_type=_sanitize_untrusted_text(brand.business_type, 80),
@@ -235,6 +277,7 @@ def analyze_tenant_marketing(tenant_id: str) -> dict[str, Any]:
                 rag_block=rag_block,
                 questions_block=questions_block,
                 metrics=metrics,
+                competitor_research=competitor_research,
             )
 
             digest_text = ""

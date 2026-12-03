@@ -1,14 +1,17 @@
 # src/routers/onboarding.py
 import logging
 
+import bleach
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from src.core.ai.rag.ingestor import ingest_tenant_document
+from src.core.config import settings
 from src.core.database.models import BusinessProfile, KnowledgeDocument, User
 from src.core.database.session import get_db
 from src.core.security.dependencies import get_current_user
+from src.modules.integrations.adapters.tavily import extract_website_content
 
 router = APIRouter(prefix="/api/v1/onboarding", tags=["Onboarding"])
 logger = logging.getLogger("OnboardingRouter")
@@ -25,6 +28,10 @@ class KnowledgeFactsRequest(BaseModel):
     services_and_prices: str = Field(..., min_length=5)
     faqs: str | None = Field(default=None)
     cancellation_rules: str | None = Field(default=None)
+
+
+class WebsiteIngestionRequest(BaseModel):
+    website_url: str = Field(..., min_length=8, max_length=2048)
 
 
 @router.get("/status")
@@ -123,3 +130,46 @@ async def save_onboarding_knowledge(
     except Exception as e:
         logger.error(f"Onboarding knowledge ingestion failed for {current_user.email}: {e}")
         raise HTTPException(status_code=500, detail="Failed to ingest business knowledge facts")
+
+
+@router.post("/website", status_code=status.HTTP_201_CREATED)
+async def ingest_onboarding_website(
+    payload: WebsiteIngestionRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    response.headers["X-Data-TTL"] = "1"
+    if settings.TAVILY_API_KEY is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Website extraction is unavailable because Tavily is not configured.",
+        )
+
+    extracted_content = await extract_website_content(payload.website_url)
+    sanitized_content = bleach.clean(
+        extracted_content,
+        tags=[],
+        attributes={},
+        strip=True,
+    )[:20_000].strip()
+    if not sanitized_content:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="No extractable website content was returned for the supplied URL.",
+        )
+
+    doc = await ingest_tenant_document(
+        db=db,
+        tenant_id=str(current_user.id),
+        filename=f"business_website_{current_user.id}.txt",
+        content_type="text/plain",
+        raw_bytes=sanitized_content.encode("utf-8"),
+        category="business_facts",
+    )
+    return {
+        "status": "success",
+        "message": "Website business information ingested and indexed successfully",
+        "document_id": str(doc.id),
+        "chunk_count": doc.chunk_count,
+    }
