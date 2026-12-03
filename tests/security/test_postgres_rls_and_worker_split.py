@@ -136,3 +136,147 @@ def test_rls_tenant_isolation_enforcement():
                 text("DELETE FROM users WHERE id IN (:ta, :tb)"), {"ta": tenant_a, "tb": tenant_b}
             )
         engine.dispose()
+
+
+def test_team_members_and_internal_notes_are_isolated_by_rls():
+    db_url = settings.DATABASE_URL
+    if not db_url or "sqlite" in db_url:
+        pytest.skip("Skipping PostgreSQL RLS test because DATABASE_URL is SQLite or unset.")
+
+    sync_url = db_url.replace("postgresql+asyncpg://", "postgresql://")
+    engine = create_engine(sync_url)
+    tenant_a, tenant_b = uuid4(), uuid4()
+    lead_a, lead_b = uuid4(), uuid4()
+    agent_a, agent_b = uuid4(), uuid4()
+    note_a, note_b = uuid4(), uuid4()
+
+    try:
+        with engine.begin() as conn:
+            writer_exists = conn.execute(
+                text("SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = 'leadflow_writer')")
+            ).scalar()
+            if not writer_exists:
+                pytest.skip("leadflow_writer role is not installed.")
+            can_assume_writer = conn.execute(
+                text("SELECT pg_has_role(current_user, 'leadflow_writer', 'MEMBER')")
+            ).scalar()
+            if not can_assume_writer:
+                pytest.skip("Current PostgreSQL role cannot assume leadflow_writer.")
+
+            for tenant_id, suffix in ((tenant_a, "a"), (tenant_b, "b")):
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO users
+                            (id, email, name, hashed_password, plan_tier,
+                             subscription_status, monthly_ai_messages, role)
+                        VALUES
+                            (:id, :email, :name, 'pw', 'STARTER', 'TRIAL', 0, 'CLIENT')
+                        """
+                    ),
+                    {
+                        "id": tenant_id,
+                        "email": f"team_rls_{suffix}_{tenant_id}@example.com",
+                        "name": f"Tenant {suffix}",
+                    },
+                )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO leads
+                        (id, user_id, name, status, source, bot_active, requires_human)
+                    VALUES
+                        (:lead_a, :tenant_a, 'A', 'NEW', 'MANUAL', true, false),
+                        (:lead_b, :tenant_b, 'B', 'NEW', 'MANUAL', true, false)
+                    """
+                ),
+                {"lead_a": lead_a, "tenant_a": tenant_a, "lead_b": lead_b, "tenant_b": tenant_b},
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO team_members (id, tenant_id, display_name)
+                    VALUES (:agent_a, :tenant_a, 'Agent A'), (:agent_b, :tenant_b, 'Agent B')
+                    """
+                ),
+                {
+                    "agent_a": agent_a,
+                    "tenant_a": tenant_a,
+                    "agent_b": agent_b,
+                    "tenant_b": tenant_b,
+                },
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO internal_notes (id, tenant_id, lead_id, content)
+                    VALUES
+                        (:note_a, :tenant_a, :lead_a, 'Private A'),
+                        (:note_b, :tenant_b, :lead_b, 'Private B')
+                    """
+                ),
+                {
+                    "note_a": note_a,
+                    "tenant_a": tenant_a,
+                    "lead_a": lead_a,
+                    "note_b": note_b,
+                    "tenant_b": tenant_b,
+                    "lead_b": lead_b,
+                },
+            )
+
+        with engine.begin() as conn:
+            conn.execute(text("SET LOCAL ROLE leadflow_writer"))
+            conn.execute(text("SELECT set_config('app.current_tenant_id', '', true)"))
+            for table, id_a, id_b in (
+                ("team_members", agent_a, agent_b),
+                ("internal_notes", note_a, note_b),
+            ):
+                assert (
+                    conn.execute(
+                        text(f"SELECT count(*) FROM {table} WHERE id IN (:id_a, :id_b)"),
+                        {"id_a": id_a, "id_b": id_b},
+                    ).scalar()
+                    == 0
+                )
+
+            for tenant_id, expected_id, hidden_id in (
+                (tenant_a, agent_a, agent_b),
+                (tenant_b, agent_b, agent_a),
+            ):
+                conn.execute(
+                    text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+                    {"tenant_id": str(tenant_id)},
+                )
+                for table, visible_id, invisible_id in (
+                    ("team_members", expected_id, hidden_id),
+                    (
+                        "internal_notes",
+                        note_a if tenant_id == tenant_a else note_b,
+                        note_b if tenant_id == tenant_a else note_a,
+                    ),
+                ):
+                    visible = conn.execute(
+                        text(f"SELECT count(*) FROM {table} WHERE id = :visible_id"),
+                        {"visible_id": visible_id},
+                    ).scalar()
+                    hidden = conn.execute(
+                        text(f"SELECT count(*) FROM {table} WHERE id = :hidden_id"),
+                        {"hidden_id": invisible_id},
+                    ).scalar()
+                    assert visible == 1
+                    assert hidden == 0
+    finally:
+        with engine.begin() as conn:
+            conn.execute(
+                text("DELETE FROM internal_notes WHERE id IN (:a, :b)"), {"a": note_a, "b": note_b}
+            )
+            conn.execute(
+                text("DELETE FROM team_members WHERE id IN (:a, :b)"),
+                {"a": agent_a, "b": agent_b},
+            )
+            conn.execute(text("DELETE FROM leads WHERE id IN (:a, :b)"), {"a": lead_a, "b": lead_b})
+            conn.execute(
+                text("DELETE FROM users WHERE id IN (:a, :b)"), {"a": tenant_a, "b": tenant_b}
+            )
+        engine.dispose()

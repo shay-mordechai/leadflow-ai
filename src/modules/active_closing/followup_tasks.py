@@ -3,15 +3,18 @@ import logging
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
-from celery import shared_task
-from sqlalchemy import text
+import redis
+from celery import current_app, shared_task
+from sqlalchemy import func, text
 
 from src.core.config import settings
 from src.core.database.models import (
     Appointment,
+    BusinessProfile,
     CallAnalysis,
     Lead,
     LeadStatus,
+    Message,
     PendingApproval,
     User,
     WebhookDLQ,
@@ -48,6 +51,97 @@ def get_db():
     try:
         yield db
     finally:
+        db.close()
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def _latest_message_at(db, lead_id, sender_type: str) -> datetime | None:
+    return (
+        db.query(func.max(Message.created_at))
+        .filter(Message.lead_id == lead_id, Message.sender_type == sender_type)
+        .scalar()
+    )
+
+
+@shared_task(name="src.modules.active_closing.followup_tasks.check_sla_breaches")
+def check_sla_breaches() -> str:
+    """Alert tenant owners when a human-takeover lead exceeds its reply target."""
+    db = SessionLocal()
+    redis_client = redis.from_url(settings.REDIS_URL, decode_responses=True)
+    alerts_sent = 0
+    try:
+        tenants = db.query(User).all()
+        for tenant in tenants:
+            tenant_id = str(tenant.id)
+            tenant_token = set_current_tenant_context(tenant_id)
+            try:
+                if db.bind is not None and db.bind.dialect.name == "postgresql":
+                    db.execute(
+                        text("SELECT set_config('app.current_tenant_id', :tid, true)"),
+                        {"tid": tenant_id},
+                    )
+
+                profile = (
+                    db.query(BusinessProfile).filter(BusinessProfile.user_id == tenant.id).first()
+                )
+                if profile is None or profile.sla_target_minutes <= 0:
+                    continue
+
+                cutoff = datetime.now(UTC) - timedelta(minutes=profile.sla_target_minutes)
+                pending_leads = (
+                    db.query(Lead)
+                    .filter(Lead.user_id == tenant.id, Lead.requires_human.is_(True))
+                    .all()
+                )
+                for lead in pending_leads:
+                    last_inbound = _latest_message_at(db, lead.id, "user")
+                    sla_started_at = last_inbound or lead.created_at
+                    if sla_started_at is None or _as_utc(sla_started_at) > cutoff:
+                        continue
+
+                    last_human_reply = _latest_message_at(db, lead.id, "human")
+                    if last_human_reply is not None and _as_utc(last_human_reply) > _as_utc(
+                        sla_started_at
+                    ):
+                        continue
+
+                    manager_phone = tenant.personal_whatsapp or tenant.assigned_phone_number
+                    if not manager_phone:
+                        logger.warning(
+                            "SLA breach found but manager notification is not configured"
+                        )
+                        continue
+
+                    cooldown_key = f"team-inbox:sla-breach:{tenant_id}:{lead.id}"
+                    claimed = redis_client.set(cooldown_key, "1", nx=True, ex=1800)
+                    if not claimed:
+                        continue
+
+                    sent = whatsapp_adapter.send_message(
+                        to_phone=manager_phone,
+                        text=(
+                            "A lead requiring human follow-up has exceeded the "
+                            f"{profile.sla_target_minutes}-minute reply target. "
+                            "Please review the shared inbox."
+                        ),
+                    )
+                    if sent:
+                        alerts_sent += 1
+                    else:
+                        logger.warning("SLA breach notification could not be delivered")
+                db.commit()
+            except Exception:
+                db.rollback()
+                logger.exception("Failed to process team inbox SLA checks")
+                raise
+            finally:
+                reset_current_tenant_context(tenant_token)
+        return f"Sent {alerts_sent} team inbox SLA alerts."
+    finally:
+        redis_client.close()
         db.close()
 
 
@@ -365,3 +459,12 @@ def trigger_pre_call_micro_diagnosis_task(tenant_id: str, lead_id: str) -> bool:
     from src.modules.active_closing.lead_warming_service import trigger_pre_call_micro_diagnosis
 
     return asyncio.run(trigger_pre_call_micro_diagnosis(tenant_id, lead_id))
+
+
+current_app.conf.beat_schedule = {
+    **current_app.conf.beat_schedule,
+    "check-team-inbox-sla-breaches": {
+        "task": "src.modules.active_closing.followup_tasks.check_sla_breaches",
+        "schedule": 60.0,
+    },
+}

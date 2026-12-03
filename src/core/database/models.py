@@ -10,6 +10,7 @@ from sqlalchemy import (
     Enum,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -242,6 +243,7 @@ class BusinessProfile(Base):
     custom_instructions = Column(Text, nullable=True)
     operating_hours = Column(Text, nullable=True)
     location_service_area = Column(Text, nullable=True)
+    sla_target_minutes = Column(Integer, default=15, server_default="15", nullable=False)
 
     summary_template = Column(Text, nullable=True)
 
@@ -301,10 +303,17 @@ class Lead(Base):
 
     __table_args__ = (
         UniqueConstraint("user_id", "idempotency_key", name="uq_user_lead_idempotency"),
+        UniqueConstraint("user_id", "id", name="uq_leads_user_id_id"),
+        ForeignKeyConstraint(
+            ["user_id", "assigned_agent_id"],
+            ["team_members.tenant_id", "team_members.id"],
+            name="fk_leads_assigned_agent_tenant",
+        ),
     )
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)
     user_id = Column(GUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    assigned_agent_id = Column(GUID(), nullable=True, index=True)
 
     idempotency_key = Column(String, index=True, nullable=True)
 
@@ -357,6 +366,23 @@ class Lead(Base):
     tags = relationship("Tag", secondary=lead_tag_association, back_populates="leads")
 
 
+class TeamMember(Base):
+    __tablename__ = "team_members"
+    __table_args__ = (UniqueConstraint("tenant_id", "id", name="uq_team_members_tenant_id_id"),)
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    tenant_id = Column(
+        GUID(),
+        ForeignKey("users.id", name="fk_team_members_tenant_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    display_name = Column(String(100), nullable=False)
+    email = Column(String(255), nullable=True)
+    is_active = Column(Boolean, default=True, server_default="true", nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class Message(Base):
     __tablename__ = "messages"
 
@@ -368,6 +394,36 @@ class Message(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
 
     lead = relationship("Lead", back_populates="messages")
+
+
+class InternalNote(Base):
+    __tablename__ = "internal_notes"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "lead_id"],
+            ["leads.user_id", "leads.id"],
+            name="fk_internal_notes_lead_tenant",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "author_agent_id"],
+            ["team_members.tenant_id", "team_members.id"],
+            name="fk_internal_notes_author_agent_tenant",
+        ),
+        Index("ix_internal_notes_tenant_lead_created", "tenant_id", "lead_id", "created_at"),
+    )
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    tenant_id = Column(
+        GUID(),
+        ForeignKey("users.id", name="fk_internal_notes_tenant_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    lead_id = Column(GUID(), nullable=False, index=True)
+    author_agent_id = Column(GUID(), nullable=True)
+    content = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class WebhookDLQ(Base):

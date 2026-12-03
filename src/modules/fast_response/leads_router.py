@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
 
+import redis
 from fastapi import (
     APIRouter,
     BackgroundTasks,
@@ -21,7 +22,7 @@ from pydantic import BaseModel, EmailStr, Field
 # Security: Rate Limiting
 from slowapi import Limiter
 from slowapi.util import get_remote_address
-from sqlalchemy import update
+from sqlalchemy import text, update
 from sqlalchemy.orm import Session, selectinload
 
 # FIXED: Added 'Message' to imports for Manual Message logging
@@ -34,6 +35,7 @@ from src.core.database.models import (
     Message,
     PendingApproval,
     SubscriptionStatus,
+    TeamMember,
     User,
     WebhookDLQ,
     WebhookProvider,
@@ -54,6 +56,32 @@ logger = logging.getLogger(__name__)
 
 # Security: Get Limiter instance from main app state or create new
 limiter = Limiter(key_func=get_remote_address)
+
+
+def _assign_round_robin_agent_id(db: Session, tenant_id: UUID | str) -> UUID | None:
+    """Choose an active agent using an atomic per-tenant Redis counter."""
+    agent_ids = [
+        row[0]
+        for row in (
+            db.query(TeamMember.id)
+            .filter(
+                TeamMember.tenant_id == tenant_id,
+                TeamMember.is_active.is_(True),
+            )
+            .order_by(TeamMember.id)
+            .all()
+        )
+    ]
+    if not agent_ids:
+        return None
+
+    client = redis.from_url(settings.REDIS_URL, decode_responses=True)
+    try:
+        position = client.incr(f"team-inbox:{tenant_id}:round-robin") - 1
+        return agent_ids[position % len(agent_ids)]
+    finally:
+        client.close()
+
 
 # --- Schemas ---
 
@@ -325,6 +353,7 @@ async def receive_external_lead(
     db: Session = Depends(get_db),
 ):
     raw_payload = {}
+    tenant_token = None
     try:
         raw_payload = await request.json()
     except Exception:
@@ -332,11 +361,19 @@ async def receive_external_lead(
 
     try:
         try:
-            uuid.UUID(user_id)
+            tenant_id = uuid.UUID(user_id)
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid User ID format")
 
-        target_user = db.query(User).filter(User.id == user_id).first()
+        tenant_id_str = str(tenant_id)
+        tenant_token = set_current_tenant_context(tenant_id_str)
+        if db.bind is not None and db.bind.dialect.name == "postgresql":
+            db.execute(
+                text("SELECT set_config('app.current_tenant_id', :tid, true)"),
+                {"tid": tenant_id_str},
+            )
+
+        target_user = db.query(User).filter(User.id == tenant_id).first()
         if not target_user:
             logger.warning(f"Webhook failed: User ID {user_id} not found.")
             raise HTTPException(status_code=404, detail="Target user not found")
@@ -368,8 +405,10 @@ async def receive_external_lead(
             }
 
         safe_source = lead_data.source.upper() if lead_data.source else "LANDING_PAGE"
+        assigned_agent_id = _assign_round_robin_agent_id(db, target_user.id)
         new_lead = Lead(
             user_id=target_user.id,
+            assigned_agent_id=assigned_agent_id,
             name=lead_data.name,
             phone_number=normalized_phone,
             email=lead_data.email,
@@ -418,6 +457,9 @@ async def receive_external_lead(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error processing lead.",
         )
+    finally:
+        if tenant_token is not None:
+            reset_current_tenant_context(tenant_token)
 
 
 # --- Feedback Endpoint (Phase 2) ---
