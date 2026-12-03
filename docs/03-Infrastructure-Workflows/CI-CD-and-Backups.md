@@ -7,8 +7,20 @@
 2. **Container Build & Scan:** Builds `leadflow-backend`, `leadflow-frontend` (with `NEXT_PUBLIC_API_URL=https://my-leads.app` and `HOSTNAME=0.0.0.0`), and `leadflow-data-gate`, scans images with `Trivy`, and pushes to GHCR.
 3. **Zero-DB-Downtime Production Rollout (`deploy.sh`):**
 * Triggered via HMAC-SHA256 signed webhook (`300s` replay window).
-* Pulls updated images and restarts only app-tier Systemd Quadlet units (`leadflow-backend`, `leadflow-worker`, `leadflow-beat`, `leadflow-frontend`, `leadflow-data-gate`) inside `leadflow-prod.pod`.
-* Leaves `leadflow-db` and `leadflow-redis` running continuously, then executes `alembic upgrade head` and verifies `https://my-leads.app/health/db-sync-status`.
+* Before deployment, verifies `./storage`, `./data`, and `./models` on the Hetzner host are owned by `1000:1000` and have mode `700`. Provision or repair them with:
+
+  ```sh
+  install -d ./storage ./data ./models
+  chown 1000:1000 ./storage ./data ./models
+  chmod 700 ./storage ./data ./models
+
+  for path in ./storage ./data ./models; do
+    test "$(stat -c '%u:%g %a' "$path")" = "1000:1000 700"
+  done
+  ```
+
+* Leaves `leadflow-db` and `leadflow-redis` running continuously. The host-side deployment must run `alembic upgrade head` using the new backend image and production database configuration before switching traffic or restarting app-tier Systemd Quadlet units. A migration failure aborts the rollout with the existing application traffic left in place.
+* After a successful migration, pulls updated images and restarts only app-tier Systemd Quadlet units (`leadflow-backend`, `leadflow-worker`, `leadflow-beat`, `leadflow-frontend`, `leadflow-data-gate`) inside `leadflow-prod.pod`, then verifies `https://my-leads.app/health/db-sync-status`.
 
 
 4. **Autonomous CI Triage (`.github/workflows/ci-triage.yml`):** Automatically inspects failed CI/deploy runs and posts root-cause diagnostics.
