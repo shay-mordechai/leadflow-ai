@@ -11,7 +11,10 @@ from src.core.database.models import CallAnalysis, PendingApproval, PhoneNumber,
 from src.core.database.session import SessionLocal
 from src.core.security.hashing import get_hash
 from src.main import app
-from src.modules.active_closing.telephony_tasks import process_post_call_recording
+from src.modules.active_closing.telephony_tasks import (
+    process_post_call_recording,
+    send_post_call_whatsapp,
+)
 
 
 @pytest.fixture
@@ -230,6 +233,73 @@ async def test_call_copilot_scheduling_delayed_whatsapp(db_session, telephony_se
         assert mock_apply_async.call_count == 1
         _, kwargs = mock_apply_async.call_args
         assert kwargs.get("countdown") == 120
+
+
+def test_post_call_outside_window_dispatches_utility_template():
+    with (
+        patch(
+            "src.modules.active_closing.telephony_tasks._is_within_whatsapp_service_window",
+            return_value=(False, "Dana", "Salon"),
+        ),
+        patch(
+            "src.modules.active_closing.telephony_tasks.whatsapp_adapter.send_proactive_lead_welcome",
+            return_value=True,
+        ) as mock_welcome,
+        patch(
+            "src.modules.active_closing.telephony_tasks.whatsapp_adapter.send_message"
+        ) as mock_text,
+        patch(
+            "src.modules.active_closing.telephony_tasks._update_call_analysis_status"
+        ) as mock_status,
+    ):
+        result = send_post_call_whatsapp.run(
+            tenant_id="00000000-0000-0000-0000-000000000001",
+            to_phone="+972501112233",
+            topic="Booking",
+            answer="Available tomorrow.",
+            call_sid="CA_template_followup",
+        )
+
+    assert result == "Success"
+    mock_welcome.assert_called_once_with(
+        to_phone="+972501112233",
+        lead_name="Dana",
+        business_name="Salon",
+    )
+    mock_text.assert_not_called()
+    mock_status.assert_called_once_with(
+        "00000000-0000-0000-0000-000000000001",
+        "CA_template_followup",
+        "WHATSAPP_SENT",
+    )
+
+
+def test_post_call_inside_window_dispatches_free_form_text():
+    with (
+        patch(
+            "src.modules.active_closing.telephony_tasks._is_within_whatsapp_service_window",
+            return_value=(True, "Dana", "Salon"),
+        ),
+        patch(
+            "src.modules.active_closing.telephony_tasks.whatsapp_adapter.send_message",
+            return_value=True,
+        ) as mock_text,
+        patch(
+            "src.modules.active_closing.telephony_tasks.whatsapp_adapter.send_proactive_lead_welcome"
+        ) as mock_welcome,
+        patch("src.modules.active_closing.telephony_tasks._update_call_analysis_status"),
+    ):
+        result = send_post_call_whatsapp.run(
+            tenant_id="00000000-0000-0000-0000-000000000001",
+            to_phone="+972501112233",
+            topic="Booking",
+            answer="Available tomorrow.",
+            call_sid="CA_text_followup",
+        )
+
+    assert result == "Success"
+    mock_text.assert_called_once()
+    mock_welcome.assert_not_called()
 
 
 def test_temp_audio_file_cleanup_on_exception():

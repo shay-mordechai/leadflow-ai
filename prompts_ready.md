@@ -1,14 +1,6 @@
 # 🤖 LeadFlow AI — Agent-Ready Execution Prompts (`prompts_ready.md`)
 
 > **How to use:** Run prompts **one by one** in order (`P0` → `P1` → `P2` → `V2`) on a dedicated git branch (e.g., `feat/<short-name>`). Always confirm `./scripts/verify_harness.sh` passes before merging to `main`.
-
-### Global Guardrails (Applies to Every Prompt)
-- Preserve Modular Monolith boundaries (`src/core/` vs. `src/modules/`).
-- Enforce PostgreSQL `FORCE ROW LEVEL SECURITY` (`SET LOCAL app.current_tenant_id`) on every tenant table and query.
-- Enforce SSRF protection (`follow_redirects=False`, host allowlists, no private/loopback IPs) and PII redaction in logs/alerts.
-- Write all code comments in professional English.
-- Run `ruff check`, `alembic check`, and `./scripts/verify_harness.sh` before finishing.
-
 ---
 
 ## 🚨 TIER 1: P0 Immediate Blockers
@@ -56,7 +48,7 @@ Verify with:
 ruff check src tests
 ./scripts/verify_harness.sh
 ```
-
+DONE!
 ---
 ### Global Guardrails
 - Preserve Modular Monolith boundaries (`src/core/` vs. `src/modules/`).
@@ -93,6 +85,7 @@ ruff check src tests
 pytest tests/security/test_marketing_advisor_worker.py -v
 ./scripts/verify_harness.sh
 ```
+DONE!)
 
 ---
 ### Global Guardrails
@@ -128,6 +121,7 @@ Verify with:
 ruff check src tests
 ./scripts/verify_harness.sh
 ```
+DONE!)
 
 ---
 ### Global Guardrails
@@ -154,6 +148,7 @@ Verify with:
 python3 scripts/run_evals.py --mode offline
 ./scripts/verify_harness.sh
 ```
+DONE!)
 
 ---
 ### Global Guardrails
@@ -182,6 +177,7 @@ ruff check src tests
 alembic check
 ./scripts/verify_harness.sh
 ```
+DONE!)
 
 ---
 ### Global Guardrails
@@ -206,6 +202,7 @@ Verify with:
 pytest tests/security/test_infrastructure_regression.py -v
 ./scripts/verify_harness.sh
 ```
+DONE!)
 
 ---
 ### Global Guardrails
@@ -234,6 +231,7 @@ Verify with:
 cd data-gate && cargo test && cd ..
 ./scripts/verify_harness.sh
 ```
+DONE!)
 
 ---
 ### Global Guardrails
@@ -257,6 +255,7 @@ Verify with:
 ruff check src tests
 ./scripts/verify_harness.sh
 ```
+DONE!)
 
 ---
 ### Global Guardrails
@@ -284,6 +283,7 @@ Verify with:
 ruff check src tests
 ./scripts/verify_harness.sh
 ```
+DONE!)
 
 ---
 ### Global Guardrails
@@ -308,6 +308,7 @@ ruff check src tests
 pytest tests/test_tenant_tools_and_hitl.py -v
 ./scripts/verify_harness.sh
 ```
+DONE!)
 
 ---
 ### Global Guardrails
@@ -331,6 +332,7 @@ Verify with:
 ruff check src tests
 ./scripts/verify_harness.sh
 ```
+DONE!)
 
 ---
 ### Global Guardrails
@@ -356,3 +358,17 @@ ruff check src tests
 alembic check
 ./scripts/verify_harness.sh
 ```
+DONE!)
+
+---
+
+### Prompt 14 — [QA Audit] Comprehensive Test Suite & Workflow Coverage Audit
+**Target:** `tests/`, `docs/WORKFLOW_VALIDATION_MATRIX.md`, `ROADMAP.md`
+
+Perform a strict quality and coverage audit of the entire `tests/` directory against `docs/WORKFLOW_VALIDATION_MATRIX.md` and `ROADMAP.md` (do NOT blindly rewrite passing tests — list concrete findings first, then add missing high-value tests):
+
+1. **Workflow Matrix Cross-Check:** Map every workflow in `docs/WORKFLOW_VALIDATION_MATRIX.md` and `ROADMAP.md` (including Meta Utility Templates, Tavily Market Research/Onboarding, Basic vs. Premium `PLAN_ENTITLEMENTS` taste quotas, Call Copilot, and Lead-Warming) to actual test functions in `tests/`. Flag any unverified workflows.
+2. **Detect Shallow / Tautological Mocks:** Identify tests that mock away critical security or database layers (e.g., mocking SQLAlchemy sessions where real PostgreSQL `FORCE RLS` should be tested, or asserting only `status_code == 200` without verifying DB state or Celery task arguments).
+3. **Verify Post-Refactor Celery Task Names:** Grep `tests/` for legacy `src.tasks.` or `src.services.` strings in assertions/patches and ensure they match the Modular Monolith `src.modules.` paths.
+4. **Negative & Adversarial Coverage Check:** Verify that every new endpoint and external integration has tests for: (a) cross-tenant RLS isolation, (b) invalid/missing signatures or auth (`401`/`403`), (c) exhausted quota / Basic tier limits (`402`), and (d) SSRF / Indirect Prompt Injection payloads.
+5. **Implement Missing Critical Tests & Verify:** Add focused tests for the top gaps found and run `./scripts/verify_harness.sh` to confirm 100% pass rate.

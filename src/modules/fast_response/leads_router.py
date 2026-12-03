@@ -36,7 +36,12 @@ from src.core.database.models import (
     WebhookDLQ,
     WebhookProvider,
 )
-from src.core.database.session import SessionLocal, get_db
+from src.core.database.session import (
+    SessionLocal,
+    get_db,
+    reset_current_tenant_context,
+    set_current_tenant_context,
+)
 from src.core.security.dependencies import get_current_user
 from src.modules.integrations.adapters.whatsapp import whatsapp_adapter
 
@@ -280,6 +285,7 @@ async def send_manual_message(
 
 async def _send_welcome_whatsapp_background(lead_id: UUID, phone: str, name: str, user_id: UUID):
     db = SessionLocal()
+    tenant_token = set_current_tenant_context(str(user_id))
     try:
         target_user = db.query(User).filter(User.id == user_id).first()
         clean_phone = "".join(filter(str.isdigit, phone))
@@ -291,7 +297,8 @@ async def _send_welcome_whatsapp_background(lead_id: UUID, phone: str, name: str
         )
         if success:
             logger.info(
-                f"🚀 Speed-to-Lead: Proactive welcome dispatched to {clean_phone} for lead {lead_id}"
+                "Speed-to-Lead: Proactive welcome dispatched for lead_id=%s",
+                lead_id,
             )
             from src.modules.active_closing.followup_tasks import (
                 trigger_pre_call_micro_diagnosis_task,
@@ -301,6 +308,7 @@ async def _send_welcome_whatsapp_background(lead_id: UUID, phone: str, name: str
     except Exception as wa_err:
         logger.error(f"WhatsApp outreach background failed for lead {lead_id}: {wa_err}")
     finally:
+        reset_current_tenant_context(tenant_token)
         db.close()
 
 

@@ -2,10 +2,10 @@ import asyncio
 import logging
 import os
 import tempfile
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
 import httpx
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from src.core.ai.whisper import (
@@ -15,8 +15,12 @@ from src.core.ai.whisper import (
     whisper_service,
 )
 from src.core.config import settings
-from src.core.database.models import CallAnalysis
-from src.core.database.session import SessionLocal
+from src.core.database.models import CallAnalysis, Lead, Message, User
+from src.core.database.session import (
+    SessionLocal,
+    reset_current_tenant_context,
+    set_current_tenant_context,
+)
 from src.core.security.pii import mask_phone
 from src.modules.active_closing.call_copilot_service import call_copilot_service
 from src.modules.integrations.adapters.whatsapp import whatsapp_adapter
@@ -127,8 +131,8 @@ def _update_call_analysis_status(tenant_id: str, call_sid: str | None, new_statu
     if not call_sid:
         return
     db: Session = SessionLocal()
+    tenant_token = set_current_tenant_context(tenant_id)
     try:
-        db.execute(text("SET LOCAL app.current_tenant_id = :tid"), {"tid": tenant_id})
         record = db.query(CallAnalysis).filter(CallAnalysis.call_sid == call_sid).first()
         if record:
             record.status = new_status
@@ -137,6 +141,52 @@ def _update_call_analysis_status(tenant_id: str, call_sid: str | None, new_statu
         db.rollback()
         logger.warning("Failed to update CallAnalysis status for call_sid=%s: %s", call_sid, exc)
     finally:
+        reset_current_tenant_context(tenant_token)
+        db.close()
+
+
+def _is_within_whatsapp_service_window(
+    tenant_id: str,
+    to_phone: str,
+) -> tuple[bool, str, str]:
+    """Check recent inbound customer activity under the tenant RLS context."""
+    clean_phone = "".join(ch for ch in (to_phone or "") if ch.isdigit())
+    db: Session = SessionLocal()
+    tenant_token = set_current_tenant_context(tenant_id)
+    try:
+        lead = (
+            db.query(Lead)
+            .filter(Lead.user_id == tenant_id, Lead.phone_number.in_([to_phone, clean_phone]))
+            .first()
+        )
+        if not lead:
+            return False, "יקר/ה", "העסק שלנו"
+
+        cutoff = datetime.now(UTC) - timedelta(hours=24)
+        latest_inbound = (
+            db.query(Message.created_at)
+            .filter(
+                Message.lead_id == lead.id,
+                Message.sender_type == "user",
+                Message.created_at >= cutoff,
+            )
+            .order_by(Message.created_at.desc())
+            .first()
+        )
+
+        tenant = db.query(User).filter(User.id == tenant_id).first()
+        lead_name = lead.name or "יקר/ה"
+        business_name = getattr(tenant, "business_name", None) or "העסק שלנו"
+        return latest_inbound is not None, lead_name, business_name
+    except Exception as exc:
+        logger.warning(
+            "Failed to determine WhatsApp service window for tenant=%s: %s",
+            tenant_id,
+            exc,
+        )
+        return False, "יקר/ה", "העסק שלנו"
+    finally:
+        reset_current_tenant_context(tenant_token)
         db.close()
 
 
@@ -157,10 +207,20 @@ def send_post_call_whatsapp(
         "Sending delayed post-call WhatsApp to %s for tenant=%s", mask_phone(to_phone), tenant_id
     )
     try:
-        message_text = (
-            f"שלום! בהמשך לשיחתנו על {topic or 'נושא השיחה'}, הנה תשובה לשאלתך:\n\n{answer}"
+        active_window, lead_name, business_name = _is_within_whatsapp_service_window(
+            tenant_id, to_phone
         )
-        success = whatsapp_adapter.send_message(to_phone=to_phone, text=message_text)
+        if active_window:
+            message_text = (
+                f"שלום! בהמשך לשיחתנו על {topic or 'נושא השיחה'}, הנה תשובה לשאלתך:\n\n{answer}"
+            )
+            success = whatsapp_adapter.send_message(to_phone=to_phone, text=message_text)
+        else:
+            success = whatsapp_adapter.send_proactive_lead_welcome(
+                to_phone=to_phone,
+                lead_name=lead_name,
+                business_name=business_name,
+            )
         if not success:
             logger.warning(
                 "WhatsApp send failed or skipped for %s (likely landline or outside 24h window).",

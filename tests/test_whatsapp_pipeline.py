@@ -342,6 +342,66 @@ class TestWebhookWorkerLogic:
         assert type(mock_redis.set.await_args.kwargs["px"]) is int
 
 
+def test_proactive_welcome_dispatches_configured_hebrew_template():
+    from src.modules.integrations.adapters.whatsapp import WhatsAppAdapter
+
+    adapter = WhatsAppAdapter()
+    with (
+        patch.object(adapter, "send_template_message", return_value=True) as mock_template,
+        patch.object(adapter, "send_message") as mock_text,
+    ):
+        success = adapter.send_proactive_lead_welcome(
+            to_phone="+972501112233",
+            lead_name="Dana",
+            business_name="Salon",
+        )
+
+    assert success is True
+    mock_template.assert_called_once_with(
+        to_phone="+972501112233",
+        template_name="lead_welcome_he",
+        language_code="he",
+        body_params=["Dana", "Salon"],
+        phone_number_id=None,
+        access_token=None,
+    )
+    mock_text.assert_not_called()
+
+
+def test_template_dispatch_payload_uses_utility_template_contract():
+    from src.modules.integrations.adapters.whatsapp import WhatsAppAdapter
+
+    adapter = WhatsAppAdapter()
+    mock_response = MagicMock(
+        status_code=200,
+        content=b'{"messages":[{"id":"wamid.template"}]}',
+    )
+    mock_response.json.return_value = {"messages": [{"id": "wamid.template"}]}
+
+    with patch(
+        "src.modules.integrations.adapters.whatsapp.requests.post",
+        return_value=mock_response,
+    ) as mock_post:
+        success = adapter.send_template_message(
+            to_phone="+972501112233",
+            template_name="lead_welcome_he",
+            language_code="he",
+            body_params=["Dana", "Salon"],
+            phone_number_id="123456",
+            access_token="test-token",
+        )
+
+    assert success is True
+    payload = mock_post.call_args.kwargs["json"]
+    assert payload["type"] == "template"
+    assert payload["template"]["name"] == "lead_welcome_he"
+    assert payload["template"]["language"]["code"] == "he"
+    assert payload["template"]["components"][0]["parameters"] == [
+        {"type": "text", "text": "Dana"},
+        {"type": "text", "text": "Salon"},
+    ]
+
+
 # =====================================================================
 # 4. Optional Live Test: Direct Gemini Flash-Lite Structured Inference
 # =====================================================================
