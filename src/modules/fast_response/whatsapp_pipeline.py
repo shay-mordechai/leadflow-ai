@@ -1,8 +1,11 @@
 import inspect
+import json
 import logging
 import os
+import re
 from typing import Any
 
+import bleach
 import httpx
 from google import genai
 from google.genai import types
@@ -144,12 +147,102 @@ def _extract_text_body(message: dict[str, Any]) -> str | None:
         text = (message.get("button") or {}).get("text")
         return text.strip() if isinstance(text, str) and text.strip() else None
     if message_type == "interactive":
-        interactive = message.get("interactive") or {}
-        for reply_type in ("button_reply", "list_reply"):
-            title = (interactive.get(reply_type) or {}).get("title")
-            if isinstance(title, str) and title.strip():
-                return title.strip()
+        text_body, _, _ = _extract_interactive_data(message)
+        return text_body
     return None
+
+
+def _sanitize_interactive_value(value: Any) -> str:
+    if isinstance(value, list):
+        value = ", ".join(str(item) for item in value if isinstance(item, (str, int, float)))
+    elif not isinstance(value, (str, int, float, bool)):
+        return ""
+    return bleach.clean(str(value), tags=[], attributes={}, strip=True).strip()[:1000]
+
+
+def _extract_interactive_data(
+    message: dict[str, Any],
+) -> tuple[str | None, str | None, dict[str, str]]:
+    interactive = message.get("interactive") or {}
+    if not isinstance(interactive, dict):
+        return None, None, {}
+
+    for reply_type in ("button_reply", "list_reply"):
+        reply = interactive.get(reply_type) or {}
+        if isinstance(reply, dict):
+            title = _sanitize_interactive_value(reply.get("title"))
+            reply_id = _sanitize_interactive_value(reply.get("id"))
+            if title or reply_id:
+                return title or reply_id, reply_id or None, {}
+
+    flow_reply = interactive.get("nfm_reply") or {}
+    response_json = flow_reply.get("response_json") if isinstance(flow_reply, dict) else None
+    try:
+        response = json.loads(response_json) if isinstance(response_json, str) else response_json
+    except json.JSONDecodeError:
+        logger.warning("Ignoring malformed WhatsApp Flow response JSON")
+        return None, None, {}
+    if not isinstance(response, dict):
+        return None, None, {}
+
+    answers = response.get("answers")
+    if not isinstance(answers, dict):
+        answers = {
+            key: value
+            for key, value in response.items()
+            if key not in {"flow_token", "flow_action", "flow_id", "screen", "screen_id"}
+        }
+
+    sanitized_answers: dict[str, str] = {}
+    for key, value in list(answers.items())[:50]:
+        safe_key = re.sub(r"[^a-zA-Z0-9_]", "_", str(key).strip().lower())[:64]
+        safe_value = _sanitize_interactive_value(value)
+        if safe_key and safe_value:
+            sanitized_answers[safe_key] = safe_value
+    if not sanitized_answers:
+        return None, None, {}
+
+    answer_text = "; ".join(f"{key}: {value}" for key, value in sanitized_answers.items())
+    slot_reply = next(
+        (
+            sanitized_answers[key]
+            for key in ("appointment_slot", "booking_slot", "selected_slot", "slot_id")
+            if key in sanitized_answers
+        ),
+        None,
+    )
+    return answer_text, slot_reply, sanitized_answers
+
+
+def _apply_flow_answers(lead: Lead, answers: dict[str, str]) -> None:
+    state = dict(lead.extracted_state) if isinstance(lead.extracted_state, dict) else {}
+    state["flow_answers"] = answers
+    lead.extracted_state = state
+
+    lead_fields = {
+        "name": ("name", "full_name"),
+        "email": ("email",),
+        "city": ("city",),
+    }
+    for field, aliases in lead_fields.items():
+        value = next((answers[key] for key in aliases if answers.get(key)), None)
+        if value:
+            setattr(lead, field, value)
+
+    diagnostic_answer = next(
+        (
+            answers[key]
+            for key in ("diagnostic_answer", "answer", "primary_challenge", "challenge", "goal")
+            if answers.get(key)
+        ),
+        None,
+    )
+    if diagnostic_answer:
+        lead.diagnostic_answer = diagnostic_answer
+
+    score = answers.get("qualification_score")
+    if score and score.isdecimal() and 0 <= int(score) <= 100:
+        lead.qualification_score = int(score)
 
 
 async def _resolve_tenant(
@@ -189,6 +282,24 @@ async def send_whatsapp_message(
     text: str,
 ) -> str | None:
     """Send a text message through Meta Graph API and return its message ID."""
+    if not text.strip():
+        raise ValueError("Phone number ID, recipient, and message text are required")
+    return await _send_whatsapp_payload(
+        phone_number_id,
+        recipient_phone,
+        {
+            "type": "text",
+            "text": {"preview_url": False, "body": text},
+        },
+    )
+
+
+async def _send_whatsapp_payload(
+    phone_number_id: str,
+    recipient_phone: str,
+    message_payload: dict[str, Any],
+) -> str | None:
+    """Send a text or interactive message through Meta Graph API."""
     # Prefer explicit WHATSAPP_API_TOKEN override (used in tests), falling back to META_ACCESS_TOKEN
     token = (
         os.getenv("WHATSAPP_API_TOKEN")
@@ -199,16 +310,15 @@ async def send_whatsapp_message(
     clean_phone = _digits_only(recipient_phone)
     if not token:
         raise RuntimeError("WHATSAPP_API_TOKEN is not configured")
-    if not phone_number_id or not clean_phone or not text.strip():
-        raise ValueError("Phone number ID, recipient, and message text are required")
+    if not phone_number_id or not clean_phone:
+        raise ValueError("Phone number ID and recipient are required")
 
     url = f"https://graph.facebook.com/{GRAPH_API_VERSION}/{phone_number_id}/messages"
     payload = {
         "messaging_product": "whatsapp",
         "recipient_type": "individual",
         "to": clean_phone,
-        "type": "text",
-        "text": {"preview_url": False, "body": text},
+        **message_payload,
     }
     headers = {"Authorization": f"Bearer {token}"}
     async with httpx.AsyncClient(timeout=httpx.Timeout(20.0)) as http_client:
@@ -218,6 +328,66 @@ async def send_whatsapp_message(
     response_payload = response.json()
     messages = response_payload.get("messages") or []
     return messages[0].get("id") if messages and isinstance(messages[0], dict) else None
+
+
+async def _confirm_booking_slot(
+    db: AsyncSession,
+    user: User,
+    lead: Lead,
+    metadata: dict[str, Any],
+    phone_record: PhoneNumber | None,
+    sender_id: str,
+    reply_text: str,
+    reply_id: str | None,
+) -> bool:
+    if not isinstance(lead.extracted_state, dict):
+        return False
+    proposed_slots = lead.extracted_state.get("proposed_slots")
+    if not isinstance(proposed_slots, list):
+        return False
+
+    from datetime import UTC, date, datetime, time
+
+    from src.core.database.models import Appointment
+    from src.modules.active_closing.lead_warming_service import match_booking_slot_reply
+
+    matched_slot = match_booking_slot_reply(reply_id or reply_text, proposed_slots)
+    if not matched_slot:
+        return False
+
+    slot_date = date.fromisoformat(matched_slot["date"])
+    slot_time = time.fromisoformat(matched_slot["time"])
+    scheduled_dt = datetime.combine(slot_date, slot_time).replace(tzinfo=UTC)
+    db.add(
+        Appointment(
+            user_id=user.id,
+            lead_id=lead.id,
+            scheduled_at=scheduled_dt,
+            status="CONFIRMED",
+            service_name="פגישת ייעוץ / תיאום מהיר",
+        )
+    )
+    lead.needs_followup = False
+    updated_state = dict(lead.extracted_state)
+    updated_state.pop("proposed_slots", None)
+    lead.extracted_state = updated_state
+    confirmed_reply = f"מעולה! הפגישה נקבעה בהצלחה ל-{matched_slot['label']}. מחכים לראותך!"
+
+    phone_num_id = (
+        metadata.get("phone_number_id")
+        or (phone_record.provider_id if phone_record else None)
+        or settings.WHATSAPP_PHONE_ID
+    )
+    outbound_id = await send_whatsapp_message(phone_num_id, sender_id, confirmed_reply)
+    db.add(
+        Message(
+            lead_id=lead.id,
+            sender_type="bot",
+            content=confirmed_reply,
+            external_id=outbound_id,
+        )
+    )
+    return True
 
 
 async def _prepare_message_context(
@@ -240,6 +410,7 @@ async def _prepare_message_context(
 
     sender_id = _digits_only(message.get("from"))
     text_body = _extract_text_body(message)
+    _, reply_id, flow_answers = _extract_interactive_data(message)
     if not sender_id:
         logger.warning("Skipping Meta message without sender number id=%s", external_id)
         return "ignored_incomplete_message", {}
@@ -296,57 +467,23 @@ async def _prepare_message_context(
     db.add(inbound_message)
     await db.flush()
 
-    # Capture micro-diagnosis answer if pending
+    if flow_answers:
+        _apply_flow_answers(lead, flow_answers)
     if lead.diagnostic_question and not lead.diagnostic_answer:
         lead.diagnostic_answer = text_body
-        logger.info(f"📝 Captured micro-diagnosis answer for lead {lead.id}")
+        logger.info("Captured micro-diagnosis answer for lead %s", lead.id)
 
-    # Check for in-chat booking slot confirmation reply
-    if (
-        lead.extracted_state
-        and isinstance(lead.extracted_state, dict)
-        and "proposed_slots" in lead.extracted_state
+    if await _confirm_booking_slot(
+        db,
+        user,
+        lead,
+        metadata,
+        phone_record,
+        sender_id,
+        text_body,
+        reply_id,
     ):
-        from datetime import UTC, date, datetime, time
-
-        from src.core.database.models import Appointment
-        from src.modules.active_closing.lead_warming_service import match_booking_slot_reply
-
-        proposed_slots = lead.extracted_state["proposed_slots"]
-        matched_slot = match_booking_slot_reply(text_body, proposed_slots)
-        if matched_slot:
-            slot_date = date.fromisoformat(matched_slot["date"])
-            slot_time = time.fromisoformat(matched_slot["time"])
-            scheduled_dt = datetime.combine(slot_date, slot_time).replace(tzinfo=UTC)
-
-            appt = Appointment(
-                user_id=user.id,
-                lead_id=lead.id,
-                scheduled_at=scheduled_dt,
-                status="CONFIRMED",
-                service_name="פגישת ייעוץ / תיאום מהיר",
-            )
-            db.add(appt)
-            lead.needs_followup = False
-            lead.extracted_state.pop("proposed_slots", None)
-            confirmed_reply = f"מעולה! הפגישה נקבעה בהצלחה ל-{matched_slot['label']}. מחכים לראותך!"
-
-            phone_num_id = (
-                metadata.get("phone_number_id")
-                or (phone_record.provider_id if phone_record else None)
-                or settings.WHATSAPP_PHONE_ID
-            )
-            outbound_id = await send_whatsapp_message(phone_num_id, sender_id, confirmed_reply)
-            db.add(
-                Message(
-                    lead_id=lead.id,
-                    sender_type="bot",
-                    content=confirmed_reply,
-                    external_id=outbound_id,
-                )
-            )
-            await db.commit()
-            return "slot_confirmed", {}
+        return "slot_confirmed", {}
 
     if lead.bot_active is False:
         logger.info("Muted lead %s (human takeover); inbound message saved", sender_id)
@@ -489,6 +626,7 @@ async def _process_single_message(
     except Exception as debounce_err:
         logger.warning(f"Debounce Redis check failed (proceeding): {debounce_err}")
 
+    interactive_reply_payload: dict[str, Any] | None = None
     try:
         from src.core.ai.harness import agent_harness
         from src.modules.fast_response.conversation_memory import ConversationMemoryService
@@ -526,14 +664,26 @@ async def _process_single_message(
                 lead_obj.extracted_state and "proposed_slots" in lead_obj.extracted_state
             ):
                 from src.modules.active_closing.lead_warming_service import (
+                    build_booking_quick_replies,
                     calculate_two_concrete_slots,
+                )
+                from src.modules.integrations.adapters.whatsapp import (
+                    build_interactive_buttons_payload,
                 )
 
                 slots = calculate_two_concrete_slots()
-                if not lead_obj.extracted_state:
-                    lead_obj.extracted_state = {}
-                lead_obj.extracted_state["proposed_slots"] = slots
-                reply_text += f"\n\nהנה שתי אפשרויות נוחות לקביעת פגישה:\n1. {slots[0]['label']}\n2. {slots[1]['label']}\nפשוט השיבו ב-1 או 2."
+                lead_state = (
+                    dict(lead_obj.extracted_state)
+                    if isinstance(lead_obj.extracted_state, dict)
+                    else {}
+                )
+                lead_state["proposed_slots"] = slots
+                lead_obj.extracted_state = lead_state
+                reply_text = "הנה שתי אפשרויות נוחות לקביעת פגישה. בחרו מועד או בקשו זמן אחר."
+                interactive_reply_payload = build_interactive_buttons_payload(
+                    reply_text,
+                    build_booking_quick_replies(),
+                )
 
     except Exception as ai_error:
         logger.error(
@@ -577,11 +727,18 @@ async def _process_single_message(
         return post_inference_result
 
     try:
-        outbound_id = await send_whatsapp_message(
-            context["phone_number_id"],
-            context["sender_id"],
-            reply_text,
-        )
+        if interactive_reply_payload:
+            outbound_id = await _send_whatsapp_payload(
+                context["phone_number_id"],
+                context["sender_id"],
+                interactive_reply_payload,
+            )
+        else:
+            outbound_id = await send_whatsapp_message(
+                context["phone_number_id"],
+                context["sender_id"],
+                reply_text,
+            )
     except Exception:
         logger.exception("Meta Graph API send failed for inbound message id=%s", message.get("id"))
         try:
