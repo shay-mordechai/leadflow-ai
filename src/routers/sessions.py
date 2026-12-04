@@ -7,17 +7,17 @@ import magic  # NEW: For Magic Bytes validation
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
-from src.database.models import Lead, MeetingSession, User
+from src.core.database.models import Lead, MeetingSession, User
 
 # Database & Models
-from src.database.session import get_db
+from src.core.database.session import get_db
 
 # Security
-from src.security.dependencies import get_current_user
+from src.core.security.dependencies import get_current_user
 
 # Config
 # Services - Using Celery Worker instead of FastAPI BackgroundTasks
-from src.tasks.audio_tasks import process_meeting_audio
+from src.modules.active_closing.audio_tasks import process_meeting_audio
 
 router = APIRouter(tags=["Sessions"])
 logger = logging.getLogger("SessionsRouter")

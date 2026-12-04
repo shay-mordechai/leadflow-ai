@@ -17,25 +17,25 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from src.config import settings
-from src.database.models import BusinessProfile, PhoneNumber, PlanTier, User
+from src.core.config import settings
+from src.core.database.models import BusinessProfile, PhoneNumber, PlanTier, User
 
 # Local imports
-from src.database.session import get_db
-from src.schemas.user import (
+from src.core.database.session import get_db
+from src.core.schemas.user import (
     ForgotPasswordRequest,
     ResetPasswordRequest,
     UserCreate,
     UserResponse,
     VerifyOTP,
 )
-from src.security.dependencies import get_current_user, get_token
-from src.security.hashing import get_hash, verify_hash
+from src.core.security.dependencies import get_current_user, get_token
+from src.core.security.hashing import get_hash, verify_hash
 
 # SECURITY: Import the centralized rate limiter to prevent Brute Force attacks and Circular Imports
-from src.security.rate_limiter import limiter
-from src.security.token_revocation import revoke_token
-from src.services.communication.email import send_otp_email, send_password_reset_email
+from src.core.security.rate_limiter import limiter
+from src.core.security.token_revocation import revoke_token
+from src.modules.integrations.adapters.email import send_otp_email, send_password_reset_email
 
 router = APIRouter()
 logger = logging.getLogger("AuthSecurity")

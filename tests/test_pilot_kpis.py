@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 
-from src.database.models import KnowledgeDocument, Lead, LeadStatus, PendingApproval, User
+from src.core.database.models import KnowledgeDocument, Lead, LeadStatus, PendingApproval, User
 from src.routers.insights import get_pilot_kpis
 
 

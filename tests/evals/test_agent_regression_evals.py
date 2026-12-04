@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from src.security.pii import mask_body, mask_phone
-from src.services.ai.harness import AgentHarness
-from src.services.llm_router import GeminiTieredRouter, TaskComplexity
+from src.core.ai.harness import AgentHarness
+from src.core.ai.llm_router import GeminiTieredRouter, TaskComplexity
+from src.core.security.pii import mask_body, mask_phone
 
 
 def test_pii_masking_helpers():
@@ -150,6 +150,7 @@ def test_tiered_router_model_selection():
     primary_low, _ = router.select_models(TaskComplexity.LOW)
     assert primary_low == GeminiTieredRouter.MODEL_LITE
     primary_std, _ = router.select_models(TaskComplexity.STANDARD)
-    assert primary_std == GeminiTieredRouter.MODEL_FLASH
-    primary_high, _ = router.select_models(TaskComplexity.HIGH)
+    assert primary_std == GeminiTieredRouter.MODEL_LITE
+    primary_high, fallback_high = router.select_models(TaskComplexity.HIGH)
     assert primary_high == GeminiTieredRouter.MODEL_FLASH
+    assert fallback_high == GeminiTieredRouter.MODEL_LITE

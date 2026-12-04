@@ -8,11 +8,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-import src.database.models  # noqa: F401
-from src.config import settings
-from src.database.models import Base, PhoneNumber, User
-from src.database.session import SessionLocal, engine
-from src.routers.webhooks import twilio as twilio_webhook_router
+import src.core.database.models  # noqa: F401
+from src.core.config import settings
+from src.core.database.models import Base, PhoneNumber, User
+from src.core.database.session import SessionLocal, engine
+from src.modules.integrations.webhooks import twilio as twilio_webhook_router
 
 # Initialize the FastAPI test application inline to avoid external untracked files
 app = FastAPI()
@@ -88,17 +88,17 @@ def test_twilio_webhook_with_valid_signature(client, mocker):
 
     # Mock Twilio service dependencies to avoid external calls
     mocker.patch(
-        "src.services.ai.engine.ai_engine.analyze_interaction",
+        "src.core.ai.engine.ai_engine.analyze_interaction",
         new_callable=AsyncMock,
         return_value={"is_broadcast": False},
     )
     mocker.patch(
-        "src.services.ai.whisper.whisper_service.transcribe_from_url",
+        "src.core.ai.whisper.whisper_service.transcribe_from_url",
         new_callable=AsyncMock,
         return_value="transcribed text",
     )
-    mocker.patch("src.services.communication.whatsapp.whatsapp_adapter.send_message")
-    mocker.patch("src.tasks.audio_tasks.process_audio_message.delay")
+    mocker.patch("src.modules.integrations.adapters.whatsapp.whatsapp_adapter.send_message")
+    mocker.patch("src.modules.active_closing.audio_tasks.process_audio_message.delay")
 
     test_url = "http://testserver/webhooks/twilio/sms"
     form_data = {

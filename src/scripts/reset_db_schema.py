@@ -1,7 +1,7 @@
 import asyncio
 
-from src.database.models import Base
-from src.database.session import engine
+from src.core.database.models import Base
+from src.core.database.session import engine
 
 
 async def reset_database():

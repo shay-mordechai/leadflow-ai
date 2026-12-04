@@ -4,9 +4,9 @@ from uuid import uuid4
 
 import pytest
 
-from src.services.ai.prompt_builder import PromptBuilder
-from src.services.ai.tools.calendar_tools import make_calendar_tools
-from src.services.ai.tools.crm_tools import make_qualify_lead_tool
+from src.core.ai.prompt_builder import PromptBuilder
+from src.modules.integrations.adapters.calendar import make_calendar_tools
+from src.modules.integrations.adapters.crm import make_qualify_lead_tool
 
 
 @pytest.mark.asyncio

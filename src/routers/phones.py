@@ -6,12 +6,12 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from src.database.models import PhoneNumber, PlanTier, User
-from src.database.session import get_db
-from src.security.dependencies import get_current_user
-from src.services.phone import phone_service
-from src.services.providers.twilio import twilio_provider
-from src.services.storage.s3_service import s3_service
+from src.core.database.models import PhoneNumber, PlanTier, User
+from src.core.database.session import get_db
+from src.core.security.dependencies import get_current_user
+from src.core.storage.s3_service import s3_service
+from src.modules.integrations.adapters.phone import phone_service
+from src.modules.integrations.adapters.twilio import twilio_provider
 
 # FIX: Removed the double prefix. main.py already adds "/api/v1/phones"
 router = APIRouter(tags=["Phones"])

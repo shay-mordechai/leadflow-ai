@@ -2,7 +2,7 @@
 
 import json
 import uuid
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
@@ -11,12 +11,13 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from src.database.models import Base, Lead, User, UserRole
-from src.database.session import get_db
-from src.routers import leads, partners
-from src.security.dependencies import get_current_user
-from src.services.ai.memory import ConversationMemoryService
-from src.services.rag.ingestor import ingest_tenant_document
+from src.core.ai.rag.ingestor import ingest_tenant_document
+from src.core.database.models import Base, Lead, User, UserRole
+from src.core.database.session import get_db
+from src.core.security.dependencies import get_current_user
+from src.modules.fast_response import leads_router
+from src.modules.fast_response.conversation_memory import ConversationMemoryService
+from src.routers import partners
 
 
 @pytest.fixture(name="app_client")
@@ -153,8 +154,8 @@ async def test_chain_c_end_to_end_integration():
     """Chain C: Hybrid RAG ingestion -> AgentHarness retrieval -> HITL PendingApproval -> KPI/Feedback update."""
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-    from src.database.models import LeadStatus, PendingApproval
-    from src.services.ai.harness import agent_harness
+    from src.core.ai.harness import agent_harness
+    from src.core.database.models import LeadStatus, PendingApproval
 
     async_eng = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with async_eng.begin() as conn:
@@ -183,7 +184,7 @@ async def test_chain_c_end_to_end_integration():
 
         from sqlalchemy import select
 
-        from src.database.models import KnowledgeChunk
+        from src.core.database.models import KnowledgeChunk
 
         chunk_res = await db.execute(
             select(KnowledgeChunk).where(KnowledgeChunk.document_id == doc.id)
@@ -248,7 +249,10 @@ async def test_chain_c_end_to_end_integration():
 
 def test_wf16_and_wf24_followup_and_dlq_tasks():
     """WF-16 & WF-24: Followup tasks and DLQ event processor import and run successfully."""
-    from src.tasks.followup_tasks import process_dlq_events, process_smart_followups
+    from src.modules.active_closing.followup_tasks import (
+        process_dlq_events,
+        process_smart_followups,
+    )
 
     assert callable(process_smart_followups)
     assert callable(process_dlq_events)
@@ -256,7 +260,7 @@ def test_wf16_and_wf24_followup_and_dlq_tasks():
 
 def test_hitl_approval_atomic_race_condition():
     """Regression: Concurrent resolution of the same PendingApproval allows only one successful update (TOCTOU protection)."""
-    from src.database.models import PendingApproval
+    from src.core.database.models import PendingApproval
 
     engine = create_engine(
         "sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool
@@ -265,7 +269,7 @@ def test_hitl_approval_atomic_race_condition():
     session_factory = sessionmaker(bind=engine, expire_on_commit=False)
 
     app = FastAPI()
-    app.include_router(leads.router, prefix="/api/v1/leads")
+    app.include_router(leads_router.router, prefix="/api/v1/leads")
 
     db = session_factory()
     user_id = uuid.uuid4()
@@ -293,16 +297,102 @@ def test_hitl_approval_atomic_race_condition():
     app.dependency_overrides[get_current_user] = lambda: user
 
     client = TestClient(app)
-    res = client.post(
-        f"/api/v1/leads/approvals/{approval_id}/decision", json={"decision": "APPROVE"}
-    )
-    assert res.status_code == 200
+    with (
+        patch(
+            "src.modules.integrations.adapters.whatsapp.whatsapp_adapter.send_message",
+            return_value=True,
+        ) as send_message,
+        patch(
+            "src.modules.integrations.adapters.whatsapp.whatsapp_adapter.send_template_message",
+            return_value=True,
+        ) as send_template,
+    ):
+        res = client.post(
+            f"/api/v1/leads/approvals/{approval_id}/decision",
+            json={"decision": "APPROVE"},
+        )
+        assert res.status_code == 200
+        assert send_message.call_count + send_template.call_count == 1
 
-    # Second concurrent attempt on already approved item must fail with 409 Conflict
-    res2 = client.post(
-        f"/api/v1/leads/approvals/{approval_id}/decision", json={"decision": "APPROVE"}
+        # Second concurrent attempt on already approved item must fail with 409 Conflict
+        res2 = client.post(
+            f"/api/v1/leads/approvals/{approval_id}/decision",
+            json={"decision": "APPROVE"},
+        )
+        assert res2.status_code == 409
+        assert send_message.call_count + send_template.call_count == 1
+
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+
+def test_hitl_cross_tenant_decision_is_not_found():
+    """WF-13: A tenant cannot resolve another tenant's PendingApproval."""
+    from src.core.database.models import PendingApproval
+
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
     )
-    assert res2.status_code == 409
+    Base.metadata.create_all(bind=engine)
+    session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+
+    owner_id = uuid.uuid4()
+    outsider_id = uuid.uuid4()
+    lead_id = uuid.uuid4()
+    approval_id = uuid.uuid4()
+
+    db = session_factory()
+    owner = User(
+        id=owner_id,
+        name="Owner",
+        email="owner@example.com",
+        hashed_password="pw",
+        role=UserRole.CLIENT,
+    )
+    outsider = User(
+        id=outsider_id,
+        name="Outsider",
+        email="outsider@example.com",
+        hashed_password="pw",
+        role=UserRole.CLIENT,
+    )
+    lead = Lead(id=lead_id, user_id=owner_id, name="Private Lead", phone_number="+972501234567")
+    approval = PendingApproval(
+        id=approval_id,
+        user_id=owner_id,
+        lead_id=lead_id,
+        action_type="TEST",
+        draft_reply="Private draft",
+        status="PENDING",
+    )
+    db.add_all([owner, outsider, lead, approval])
+    db.commit()
+    db.close()
+
+    app = FastAPI()
+    app.include_router(leads_router.router, prefix="/api/v1/leads")
+    app.dependency_overrides[get_db] = lambda: session_factory()
+    app.dependency_overrides[get_current_user] = lambda: outsider
+
+    client = TestClient(app)
+    response = client.post(
+        f"/api/v1/leads/approvals/{approval_id}/decision",
+        json={"decision": "APPROVE"},
+    )
+
+    assert response.status_code == 404
+    assert "not found" in response.json()["detail"].lower()
+
+    db = session_factory()
+    try:
+        persisted = db.query(PendingApproval).filter(PendingApproval.id == approval_id).first()
+        assert persisted is not None
+        assert persisted.status == "PENDING"
+        assert persisted.user_id == owner_id
+    finally:
+        db.close()
 
     Base.metadata.drop_all(bind=engine)
     engine.dispose()

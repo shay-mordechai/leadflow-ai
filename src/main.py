@@ -18,7 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 # --- Security & Tracing ---
-from src.security.rate_limiter import limiter
+from src.core.security.rate_limiter import limiter
 
 request_id_ctx_var: ContextVar[str] = ContextVar("request_id", default="")
 
@@ -26,19 +26,36 @@ request_id_ctx_var: ContextVar[str] = ContextVar("request_id", default="")
 # --- Logging Setup (Global JSON Structured Logging) ---
 from pythonjsonlogger.json import JsonFormatter
 
-from src.config import settings
-from src.database.session import async_engine, engine, get_db, verify_db_connection
-from src.middleware.request_limits import RequestBodyLimitMiddleware
+from src.core.config import settings
+from src.core.database.session import async_engine, engine, get_db, verify_db_connection
+from src.core.middleware.request_limits import RequestBodyLimitMiddleware
+from src.core.security.plan_entitlements import (
+    PremiumQuotaExceeded,
+    premium_quota_exceeded_response,
+)
+from src.core.task_registry import retain_task
+from src.modules.fast_response import knowledge_router, leads_router
+
+# --- Services ---
+from src.modules.integrations.adapters.email import email_service
+from src.modules.integrations.adapters.meta_oauth import router as meta_oauth_router
+from src.modules.integrations.webhooks import (
+    campaign,
+    facebook,
+    marketing,
+    meshulam,
+    telephony,
+    twilio,
+    whatsapp,
+)
+from src.modules.integrations.webhooks.billing import checkout, invoices
 
 # --- Router Imports ---
 from src.routers import (
     auth,
     benchmark,
-    facebook,
     health,
     insights,
-    knowledge,
-    leads,
     onboarding,
     partners,
     phones,
@@ -48,12 +65,6 @@ from src.routers import (
     system,
 )
 from src.routers import settings as settings_router
-from src.routers.billing import checkout, invoices
-from src.routers.webhooks import campaign, marketing, meshulam, twilio, whatsapp
-
-# --- Services ---
-from src.services.communication.email import email_service
-from src.services.task_registry import retain_task
 
 
 class RequestIdFilter(logging.Filter):
@@ -155,6 +166,11 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 # ==============================================================================
 # 🚨 GLOBAL EXCEPTION HANDLER
 # ==============================================================================
+@app.exception_handler(PremiumQuotaExceeded)
+async def premium_quota_exceeded_handler(request: Request, exc: PremiumQuotaExceeded):
+    return await premium_quota_exceeded_response(request, exc)
+
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     if getattr(settings, "SENTRY_DSN", None):
@@ -215,11 +231,12 @@ app.add_middleware(RequestBodyLimitMiddleware)
 # 🔗 ROUTER REGISTRATION
 # ==============================================================================
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["Auth"])
-app.include_router(leads.router, prefix="/api/v1/leads", tags=["Leads"])
+app.include_router(leads_router.router, prefix="/api/v1/leads", tags=["Leads"])
 app.include_router(phones.router, prefix="/api/v1/phones", tags=["Phones"])
 app.include_router(sessions.router, prefix="/api/v1/sessions", tags=["Sessions"])
 app.include_router(settings_router.router, prefix="/api/v1/settings", tags=["Settings"])
 app.include_router(facebook.router, prefix="/api/v1")
+app.include_router(meta_oauth_router, prefix="/api/v1/integrations/meta")
 app.include_router(partners.router)
 
 app.include_router(checkout.router, prefix="/api/v1/billing", tags=["Billing"])
@@ -227,6 +244,7 @@ app.include_router(invoices.router, prefix="/api/v1/billing", tags=["Billing"])
 
 app.include_router(provisioning.router)
 app.include_router(twilio.router, prefix="/webhooks/twilio", tags=["Webhooks - Twilio"])
+app.include_router(telephony.router)
 app.include_router(whatsapp.router, prefix="/webhooks/whatsapp", tags=["Webhooks - WhatsApp"])
 app.include_router(meshulam.router, prefix="/webhooks/meshulam", tags=["Webhooks - Meshulam"])
 app.include_router(marketing.router)
@@ -237,7 +255,7 @@ app.include_router(health.router)
 app.include_router(onboarding.router)
 
 app.include_router(insights.router)
-app.include_router(knowledge.router)
+app.include_router(knowledge_router.router)
 app.include_router(benchmark.router)
 
 

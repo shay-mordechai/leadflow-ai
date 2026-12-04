@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from src.services.llm_router import (
+from src.core.ai.llm_router import (
     GeminiTieredRouter,
     TaskComplexity,
     TenantBudgetExceededError,
@@ -91,7 +91,7 @@ async def test_cross_tenant_budget_isolation() -> None:
         prompt="Hello from tenant B",
         max_monthly_tokens=50,
     )
-    assert response == f"response_from_{GeminiTieredRouter.MODEL_FLASH}"
+    assert response == f"response_from_{GeminiTieredRouter.MODEL_LITE}"
 
 
 @pytest.mark.asyncio
@@ -130,5 +130,5 @@ async def test_automatic_model_failover_on_upstream_error() -> None:
 
     assert response == f"response_from_{GeminiTieredRouter.MODEL_LITE}"
     assert len(client.calls) == 2
-    assert client.calls[0][0] == GeminiTieredRouter.MODEL_LITE
+    assert client.calls[0][0] == GeminiTieredRouter.MODEL_FLASH
     assert client.calls[1][0] == GeminiTieredRouter.MODEL_LITE

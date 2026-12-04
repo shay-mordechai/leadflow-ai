@@ -4,16 +4,16 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from src.schemas.ai_response import WhatsAppAgentResponse
-from src.security.ai_guardrails import inspect_and_wrap_input, validate_llm_output
-from src.services.ai.engine import (
+from src.core.ai.engine import (
     ai_engine,
     book_appointment,
     check_calendar_availability,
 )
-from src.services.ai.prompt_builder import PromptBuilder
-from src.services.communication import whatsapp_pipeline
-from src.services.communication.whatsapp_pipeline import _turn_limit_reached
+from src.core.ai.prompt_builder import PromptBuilder
+from src.core.schemas.ai_response import WhatsAppAgentResponse
+from src.core.security.ai_guardrails import inspect_and_wrap_input, validate_llm_output
+from src.modules.fast_response import whatsapp_pipeline
+from src.modules.fast_response.whatsapp_pipeline import _turn_limit_reached
 
 
 def test_ai_loop_exhaustion_escalates_after_fifteen_turns():
@@ -132,13 +132,13 @@ def test_llm_tokenizer_bomb_has_output_and_request_time_limits():
 
     assert generation_config.max_output_tokens == 512
     assert generation_config.response_mime_type == "application/json"
-    assert ai_engine.client._api_client._http_options.timeout == 15_000
+    assert ai_engine.client._api_client._http_options.timeout == 7000
 
 
 @pytest.mark.asyncio
 async def test_google_genai_sdk_agentic_request_preserves_tools_and_bounds():
     """Google GenAI migration: agent requests preserve callable tools and capped outputs."""
-    from src.services.ai import engine
+    from src.core.ai import engine
 
     client = MagicMock()
     client.models.generate_content.return_value.text = "Hello"
@@ -165,7 +165,7 @@ def test_async_gemini_client_has_seven_second_http_timeout():
         whatsapp_pipeline._create_gemini_client()
 
     http_options = client_factory.call_args.kwargs["http_options"]
-    assert http_options.timeout == 15_000
+    assert http_options.timeout == 7000
     assert whatsapp_pipeline._build_generation_config("system").max_output_tokens == 512
 
 

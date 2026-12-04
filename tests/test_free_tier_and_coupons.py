@@ -6,12 +6,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from src.config import settings
-from src.database.models import Lead, PlanTier, User
-from src.database.session import Base, get_db
+from src.core.config import settings
+from src.core.database.models import Lead, PlanTier, User
+from src.core.database.session import Base, get_db
+from src.core.security.dependencies import get_current_user
+from src.core.security.hashing import get_hash
 from src.main import app
-from src.security.dependencies import get_current_user
-from src.security.hashing import get_hash
 
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
 
@@ -100,9 +100,12 @@ def test_free_tier_shared_sandbox_and_single_lead_limit(
         sent_messages.append((to_phone, text))
 
     with (
-        patch("src.routers.webhooks.twilio.whatsapp_adapter.send_message", side_effect=fake_send),
         patch(
-            "src.routers.webhooks.twilio.ai_engine.analyze_interaction",
+            "src.modules.integrations.webhooks.twilio.whatsapp_adapter.send_message",
+            side_effect=fake_send,
+        ),
+        patch(
+            "src.modules.integrations.webhooks.twilio.ai_engine.analyze_interaction",
             new=AsyncMock(return_value={"reply_text": "שלום! איך אפשר לעזור?"}),
         ),
     ):

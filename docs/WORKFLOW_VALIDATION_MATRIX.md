@@ -69,3 +69,26 @@ Before validating individual workflows, verify that state transitions across lin
 | **WF-34** | PostgreSQL `pgvector` & `FORCE ROW LEVEL SECURITY` | `src/database/session.py`, `alembic/versions/20261122_enforce_rls_all_tables.py` | `WF-01` .. `WF-33` | `tests/security/test_postgres_rls_and_worker_split.py` | `COVERED` |
 | **WF-35** | Two-Worker Celery Split & `task_acks_late` | `src/worker.py`, `compose.yaml` | `WF-16`, `WF-19`, `WF-24`, `WF-27` | `tests/security/test_postgres_rls_and_worker_split.py` | `COVERED` |
 | **WF-36** | Internal Marketing Advisor Worker | `src/tasks/marketing_advisor.py`, `src/worker.py` | `WF-17`, `WF-18`, `WF-34`, `WF-35` | `tests/security/test_marketing_advisor_worker.py` | `COVERED` |
+
+---
+
+## Part 4: Roadmap Feature & Test Audit (`test/workflow-coverage-audit`)
+
+| Roadmap workflow | Concrete coverage | Status / finding |
+| :--- | :--- | :--- |
+| Meta Utility Templates (`lead_welcome_he`) | `tests/test_call_copilot.py`, `tests/test_whatsapp_pipeline.py`, `tests/security/test_lead_ingestion_security.py` | **COVERED**: outbound template contract, outside-window dispatch, inside-window text dispatch, and cold-lead ingestion. |
+| Tavily Market Research & Onboarding | `tests/security/test_marketing_advisor_worker.py` | **COVERED**: missing-key fallback, redirects disabled, private-IP SSRF rejection, XML/bleach sanitization, and onboarding RAG sanitization. |
+| Basic vs. Premium `PLAN_ENTITLEMENTS` taste quotas | `tests/test_plan_entitlements.py`, `tests/test_lead_warming_lifecycle.py`, `tests/test_call_copilot.py` | **COVERED**: 3 pre-call briefs, 2 call analyses, 1 marketing taste, Premium unlimited behavior, and locked Basic lead-warming. |
+| Call Copilot | `tests/test_call_copilot.py`, `tests/security/test_postgres_rls_and_worker_split.py` | **COVERED**: Twilio signature/idempotency, HITL routing, delayed WhatsApp, utility-template dispatch, and temp-file cleanup. |
+| Lead-Warming lifecycle | `tests/test_lead_warming_lifecycle.py` | **COVERED**: micro-diagnosis, pre-call brief, slot matching, value-drop, anti-no-show reminders, and RLS tenant context. |
+| E.164 lead deduplication | `tests/test_campaign_webhook.py`, `tests/security/test_lead_ingestion_security.py` | **COVERED**: local phone variants deduplicate before processing and landing-page leads persist normalized E.164 values. |
+| Delivery DLQ | `tests/test_whatsapp_pipeline.py`, `tests/security/test_production_watchdog.py` | **COVERED**: Meta delivery failure adds an outbound retry record without refunding quota, plus DLQ growth watchdog checks. |
+| HITL resume | `tests/test_workflow_matrix_coverage.py`, `tests/test_tenant_tools_and_hitl.py`, `tests/security/test_content_discovery_workflow.py` | **PARTIAL**: approval lookup, approve/edit/reject, anti-IDOR, and atomic race coverage exist; durable suspend/resume and worker handoff state are not implemented or verified. |
+
+### Audit findings
+
+- `tests/security/test_lead_ingestion_security.py` contained a stale `src.tasks.followup_tasks...` Celery assertion; it now asserts the modular `src.modules.active_closing.followup_tasks...` task path.
+- [E.164 campaign test](tests/test_campaign_webhook.py) verifies deduplicated processing but does not verify a real Lead row/phone column; [lead-ingestion test](tests/security/test_lead_ingestion_security.py) verifies persistence and normalized E.164 with SQLite.
+- [WhatsApp delivery-failure test](tests/test_whatsapp_pipeline.py) is intentionally isolated with mocked SQLAlchemy objects and verifies DLQ/repository writes and quota behavior without a real delivery. It must remain paired with real DB/integration coverage before release.
+- [HITL race test](tests/test_workflow_matrix_coverage.py) verifies only one resolution wins, but a separate cross-tenant 404 test should be added for approval access when the tenant is known to an existing approval.
+- Most external-adapter negative coverage is present, including Meta/Twilio signature failures, private-IP Tavily/extraction blocks, and indirect prompt-injection sanitization. Basic-tier 402 behavior is now directly covered for call analysis, pre-call briefs, marketing teaser, and lead warming locks.

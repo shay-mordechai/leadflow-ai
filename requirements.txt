@@ -44,7 +44,7 @@ fonttools==4.69.1
 fpdf2>=2.8.8
 frozenlist==1.8.0
 fsspec==2026.9.0
-google-api-core==2.44.0
+google-api-core==2.25.2
 google-api-python-client==2.202.0
 google-auth>=2.62.0
 google-auth-httplib2==0.4.4

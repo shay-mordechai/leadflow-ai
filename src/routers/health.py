@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from src.database.session import get_db
+from src.core.database.session import get_db
 
 router = APIRouter(tags=["System"])
 logger = logging.getLogger("HealthChecks")

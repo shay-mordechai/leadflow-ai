@@ -8,10 +8,10 @@ from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from src.middleware.request_limits import RequestBodyLimitMiddleware
-from src.schemas.user import AISettingsSchema
-from src.services.background_task_capacity import BackgroundTaskCapacity
-from src.services.task_registry import _background_tasks, retain_task
+from src.core.background_task_capacity import BackgroundTaskCapacity
+from src.core.middleware.request_limits import RequestBodyLimitMiddleware
+from src.core.schemas.user import AISettingsSchema
+from src.core.task_registry import _background_tasks, retain_task
 
 
 def _limited_app() -> FastAPI:
@@ -97,7 +97,7 @@ def test_update_schema_rejects_privileged_mass_assignment() -> None:
 
 def test_registration_schema_rejects_privileged_mass_assignment() -> None:
     """Vulnerability: Mass Assignment; registration must not accept caller-selected roles or plans."""
-    from src.schemas.user import UserCreate
+    from src.core.schemas.user import UserCreate
 
     with pytest.raises(ValidationError):
         UserCreate.model_validate(
@@ -114,7 +114,7 @@ def test_registration_schema_rejects_privileged_mass_assignment() -> None:
 
 def test_campaign_phone_validation_rejects_long_regex_bomb_input() -> None:
     """Vulnerability: ReDoS; adversarial phone strings must be rejected by a bounded-time pattern."""
-    from src.routers.webhooks.campaign import InboundLeadPayload
+    from src.modules.integrations.webhooks.campaign import InboundLeadPayload
 
     with pytest.raises(ValidationError):
         InboundLeadPayload(
@@ -126,13 +126,13 @@ def test_campaign_phone_validation_rejects_long_regex_bomb_input() -> None:
 
 def test_lead_pagination_limit_is_enforced_by_fastapi() -> None:
     """Vulnerability: Unbounded Pagination DoS; API callers cannot request an excessive page size."""
-    from src.database.session import get_db
-    from src.routers import leads
-    from src.security.dependencies import get_current_user
+    from src.core.database.session import get_db
+    from src.core.security.dependencies import get_current_user
+    from src.modules.fast_response import leads_router
 
     app = FastAPI()
-    app.state.limiter = leads.limiter
-    app.include_router(leads.router, prefix="/leads")
+    app.state.limiter = leads_router.limiter
+    app.include_router(leads_router.router, prefix="/leads")
     app.dependency_overrides[get_db] = lambda: object()
     app.dependency_overrides[get_current_user] = lambda: type(
         "UserStub",
@@ -183,7 +183,7 @@ def test_login_password_verification_runs_off_event_loop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Vulnerability: Event Loop Starvation; synchronous BCrypt verification must run in a worker thread."""
-    from src.database.session import get_db
+    from src.core.database.session import get_db
     from src.routers import auth
 
     main_thread_id = threading.get_ident()

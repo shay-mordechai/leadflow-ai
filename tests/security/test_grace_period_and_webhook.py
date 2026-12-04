@@ -3,14 +3,18 @@
 import hashlib
 import hmac
 from datetime import UTC, datetime, timedelta
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 from starlette.requests import Request
 
-from src.database.models import SubscriptionStatus, User
-from src.routers import leads
-from src.routers.webhooks import meshulam
+from src.core.database.models import Base, Lead, LeadStatus, SubscriptionStatus, User
+from src.modules.fast_response import leads_router
+from src.modules.integrations.adapters import billing_tasks
+from src.modules.integrations.webhooks import meshulam
 
 
 def test_meshulam_signature_verification_valid():
@@ -64,7 +68,7 @@ async def test_get_my_leads_grace_period_active(monkeypatch):
         "server": ("testserver", 80),
     }
     request = Request(scope)
-    await leads.get_my_leads(
+    await leads_router.get_my_leads(
         request=request, response=response, limit=50, offset=0, db=db_session, current_user=user
     )
 
@@ -102,9 +106,83 @@ async def test_get_my_leads_grace_period_expired(monkeypatch):
         "server": ("testserver", 80),
     }
     request = Request(scope)
-    await leads.get_my_leads(
+    await leads_router.get_my_leads(
         request=request, response=response, limit=50, offset=0, db=db_session, current_user=user
     )
 
     assert response.headers.get("X-Data-TTL") == "1"
     assert "X-Subscription-Alert" not in response.headers
+
+
+def test_trial_cutoff_alert_once_with_open_lead_count():
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    db = sessionmaker(bind=engine, expire_on_commit=False)()
+
+    user = User(
+        name="Trial User",
+        email="trial@example.com",
+        hashed_password="pw",
+        subscription_status=SubscriptionStatus.TRIAL,
+        trial_ends_at=datetime.now(UTC) + timedelta(hours=24),
+        personal_whatsapp="+972501234567",
+    )
+    db.add(user)
+    db.flush()
+    db.add_all(
+        [
+            Lead(
+                user_id=user.id,
+                name="Open A",
+                status=LeadStatus.NEW,
+            ),
+            Lead(
+                user_id=user.id,
+                name="Open B",
+                status=LeadStatus.IN_PROGRESS,
+            ),
+            Lead(
+                user_id=user.id,
+                name="Closed",
+                status=LeadStatus.CLOSED_WON,
+            ),
+        ]
+    )
+    db.commit()
+
+    class FakeRedis:
+        def __init__(self):
+            self.keys = set()
+
+        def set(self, key, value, ex=None, nx=None):
+            if key in self.keys:
+                return False
+            self.keys.add(key)
+            return True
+
+        def close(self):
+            return None
+
+    fake_redis = FakeRedis()
+
+    with (
+        patch.object(billing_tasks, "SessionLocal", lambda: db),
+        patch("redis.from_url", return_value=fake_redis),
+        patch(
+            "src.modules.integrations.adapters.whatsapp.whatsapp_adapter.send_message",
+            return_value=True,
+        ) as send_message,
+    ):
+        first = billing_tasks.send_trial_cutoff_alerts()
+        second = billing_tasks.send_trial_cutoff_alerts()
+
+    assert "Sent 1 trial cutoff alerts." in first
+    assert "Sent 0 trial cutoff alerts." in second
+    send_message.assert_called_once()
+    assert "2 active open leads" in send_message.call_args.kwargs["text"]
+
+    db.close()

@@ -14,40 +14,45 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from src.database.models import AuditLog, Base, BusinessProfile, ContentSuggestion, User
-from src.database.session import current_tenant_id_var
+from src.core.ai.rag.ingestor import ingest_tenant_document
+from src.core.ai.rag.retriever import retrieve_relevant_chunks
+from src.core.database.models import AuditLog, Base, BusinessProfile, ContentSuggestion, User
+from src.core.database.session import current_tenant_id_var
+from src.modules.fast_response.marketing.content_discovery import normalize_and_hash_url
+from src.modules.fast_response.marketing_advisor import (
+    discover_tenant_content,
+    persist_content_suggestions,
+)
 from src.routers.insights import (
     BrandDNAUpdateRequest,
     ContentDecisionRequest,
     decide_content_suggestion,
     update_brand_dna,
 )
-from src.services.marketing.content_discovery import normalize_and_hash_url
-from src.services.rag.ingestor import ingest_tenant_document
-from src.services.rag.retriever import retrieve_relevant_chunks
-from src.tasks.marketing_advisor import discover_tenant_content, persist_content_suggestions
 from src.worker import celery_app
 
 
 def test_content_discovery_celery_routing_and_beat_schedule():
     routes = celery_app.conf.task_routes
-    assert routes["src.tasks.marketing_advisor.dispatch_weekly_content_discovery"] == {
+    assert routes[
+        "src.modules.fast_response.marketing_advisor.dispatch_weekly_content_discovery"
+    ] == {"queue": "rag_read"}
+    assert routes["src.modules.fast_response.marketing_advisor.discover_tenant_content"] == {
         "queue": "rag_read"
     }
-    assert routes["src.tasks.marketing_advisor.discover_tenant_content"] == {"queue": "rag_read"}
-    assert routes["src.tasks.marketing_advisor.persist_content_suggestions"] == {
+    assert routes["src.modules.fast_response.marketing_advisor.persist_content_suggestions"] == {
         "queue": "mutations"
     }
     assert "weekly-content-discovery" in celery_app.conf.beat_schedule
     assert (
         celery_app.conf.beat_schedule["weekly-content-discovery"]["task"]
-        == "src.tasks.marketing_advisor.dispatch_weekly_content_discovery"
+        == "src.modules.fast_response.marketing_advisor.dispatch_weekly_content_discovery"
     )
 
 
 def test_discover_tenant_content_resets_rls_context_on_error():
     initial_ctx = current_tenant_id_var.get()
-    with patch("src.tasks.marketing_advisor.ReadOnlySessionLocal") as mock_ro:
+    with patch("src.modules.fast_response.marketing_advisor.ReadOnlySessionLocal") as mock_ro:
         mock_ro.side_effect = RuntimeError("Simulated RO DB Failure")
         with pytest.raises(RuntimeError, match="Simulated RO DB Failure"):
             discover_tenant_content(str(uuid.uuid4()))
@@ -95,9 +100,10 @@ def test_persist_content_suggestions_deduplicates_audits_and_notifies():
     }
 
     with (
-        patch("src.tasks.marketing_advisor.SessionLocal", session_local),
+        patch("src.modules.fast_response.marketing_advisor.SessionLocal", session_local),
         patch(
-            "src.tasks.marketing_advisor.whatsapp_adapter.send_message", return_value=True
+            "src.modules.fast_response.marketing_advisor.whatsapp_adapter.send_message",
+            return_value=True,
         ) as mock_wa,
     ):
         res1 = persist_content_suggestions(
@@ -194,11 +200,11 @@ async def test_hitl_approval_enforces_anti_idor_and_categorized_rag_isolation():
         # 4. Tenant A approves -> ingested strictly into marketing_inspiration, never business_facts
         with (
             patch(
-                "src.services.rag.ingestor.generate_embedding",
+                "src.core.ai.rag.ingestor.generate_embedding",
                 new=AsyncMock(return_value=fixed_vec),
             ),
             patch(
-                "src.services.rag.retriever.generate_embedding",
+                "src.core.ai.rag.retriever.generate_embedding",
                 new=AsyncMock(return_value=fixed_vec),
             ),
         ):

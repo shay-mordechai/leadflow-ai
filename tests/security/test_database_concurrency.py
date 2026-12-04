@@ -9,12 +9,12 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from src.database import session as database_session
-from src.database.models import Lead, User
+from src.core.ai.harness import agent_harness
+from src.core.database import session as database_session
+from src.core.database.models import Lead, User
+from src.modules.fast_response import whatsapp_pipeline
+from src.modules.fast_response.conversation_memory import ConversationMemoryService
 from src.routers.sessions import upload_audio
-from src.services.ai.harness import agent_harness
-from src.services.ai.memory import ConversationMemoryService
-from src.services.communication import whatsapp_pipeline
 
 
 async def _run_pipeline_with_transaction_probe(monkeypatch) -> tuple[str, list[bool]]:

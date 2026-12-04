@@ -13,3 +13,10 @@ description: Checklist for creating and verifying dual-compatible Alembic migrat
    - Run `alembic revision --autogenerate -m "description"` to generate migration.
    - Run `alembic upgrade head && alembic check` to verify zero migration drift.
    - Clean up temporary `.db` files.
+
+## SQLite Verification Workaround
+
+* Full `alembic upgrade head` against SQLite stops at pre-existing revision `20261123_align_default` because SQLite does not support `ALTER COLUMN ... SET DEFAULT`.
+* To verify a new migration on SQLite without modifying historical migrations:
+1. Test the new revision's `upgrade()` and `downgrade()` functions in isolation against an in-memory SQLite table stub using `alembic.operations.Operations`.
+2. Stamp a fresh SQLite DB created via `Base.metadata.create_all(bind=engine)` (`alembic stamp head`) and run `venv/bin/alembic check` to confirm zero schema drift.

@@ -14,6 +14,26 @@ use std::sync::OnceLock;
 
 // שימוש ב-HashSet עם OnceLock מאפשר חיפוש ב-O(1) מבלי להקצות זיכרון מחדש
 static SENSITIVE_FIELDS_SET: OnceLock<HashSet<&'static str>> = OnceLock::new();
+const MAX_WASM_RESPONSE_BUFFER_SIZE: usize = 2 * 1024 * 1024;
+const MAX_JSON_DEPTH: usize = 32;
+
+fn exceeds_response_buffer_limit(body_size: usize) -> bool {
+    body_size > MAX_WASM_RESPONSE_BUFFER_SIZE
+}
+
+fn is_israeli_price_text(value: &str) -> bool {
+    let trimmed = value.trim();
+    (trimmed.contains('₪') && trimmed.chars().filter(|character| character.is_ascii_digit()).count() > 0)
+        || (trimmed.contains("ש\"ח")
+            && trimmed.chars().filter(|character| character.is_ascii_digit()).count() > 0)
+}
+
+fn canonical_json_key(key: &str) -> String {
+    key.to_ascii_lowercase()
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric())
+        .collect()
+}
 
 // כל המפתחות כאן חייבים להיות באותיות קטנות (lowercase) כדי לאפשר השוואת &str ישירה Zero-Allocation
 const SENSITIVE_FIELDS: &[&str] = &[
@@ -93,10 +113,8 @@ impl HttpContext for DataHopHttpContext {
             return Action::Continue;
         }
 
-        // SECURITY: Enforce 10 MiB hard ceiling on Wasm buffer inspection to prevent OOM/DoS
-        const MAX_WASM_BUFFER_SIZE: usize = 10 * 1024 * 1024;
-        if body_size > MAX_WASM_BUFFER_SIZE {
-            warn!("Data Hop Firewall: Response body exceeds 10 MiB limit ({} bytes). Dropping payload.", body_size);
+        if exceeds_response_buffer_limit(body_size) {
+            warn!("Data Hop Firewall: Response body exceeds 2 MiB limit ({} bytes). Dropping payload.", body_size);
             let err = b"{\"error\": \"Security Exception: Payload Exceeds Wasm Buffer Limit\"}";
             self.set_http_response_body(0, body_size, err);
             return Action::Continue;
@@ -126,7 +144,7 @@ impl HttpContext for DataHopHttpContext {
 
 fn redact_sensitive_fields(value: &mut Value) {
     let sensitive_set = get_sensitive_fields();
-    redact_recursive_bounded(value, 0, 32, sensitive_set);
+    redact_recursive_bounded(value, 0, MAX_JSON_DEPTH, sensitive_set);
 }
 
 fn redact_recursive_bounded(
@@ -145,21 +163,50 @@ fn redact_recursive_bounded(
             let redacted_value = Value::String("[REDACTED]".to_string());
 
             for (key, val) in map.iter_mut() {
-                // Case-insensitive key comparison against sensitive set
-                let lower_key = key.to_ascii_lowercase();
-                if sensitive_set.contains(lower_key.as_str()) {
+                let canonical_key = canonical_json_key(key);
+                if sensitive_set.iter().any(|sensitive_key| {
+                    canonical_json_key(sensitive_key) == canonical_key
+                }) {
                     // Safe in-place replacement via swap
                     std::mem::swap(val, &mut redacted_value.clone());
                 } else {
                     redact_recursive_bounded(val, current_depth + 1, max_depth, sensitive_set);
                 }
             }
+
         }
         Value::Array(arr) => {
             for val in arr.iter_mut() {
                 redact_recursive_bounded(val, current_depth + 1, max_depth, sensitive_set);
             }
         }
+
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn uppercase_json_key_is_redacted() {
+        let mut value = json!({"ApiKey": "secret"});
+        redact_sensitive_fields(&mut value);
+        assert_eq!(value["ApiKey"], "[REDACTED]");
+    }
+
+    #[test]
+    fn response_buffer_cap_is_two_mebibytes() {
+        assert!(!exceeds_response_buffer_limit(2 * 1024 * 1024));
+        assert!(exceeds_response_buffer_limit(2 * 1024 * 1024 + 1));
+    }
+
+    #[test]
+    fn israeli_price_text_is_not_treated_as_phone_or_id() {
+        assert!(is_israeli_price_text("₪1,200"));
+        assert!(is_israeli_price_text("1200 ש\"ח"));
+        assert!(!is_israeli_price_text("972541234567"));
     }
 }

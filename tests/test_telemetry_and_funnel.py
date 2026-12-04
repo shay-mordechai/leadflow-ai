@@ -14,7 +14,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from src.database.models import (
+from src.core.ai.llm_router import GeminiTieredRouter, TenantBudgetExceededError
+from src.core.database.models import (
     Base,
     Lead,
     LeadStatus,
@@ -23,11 +24,10 @@ from src.database.models import (
     User,
     UserRole,
 )
-from src.database.session import get_db
+from src.core.database.session import get_db
+from src.core.monitoring.telemetry import record_llm_usage
+from src.core.security.dependencies import get_current_user
 from src.main import app
-from src.security.dependencies import get_current_user
-from src.services.llm_router import GeminiTieredRouter, TenantBudgetExceededError
-from src.services.telemetry import record_llm_usage
 
 
 @pytest.fixture()
@@ -67,7 +67,7 @@ async def test_record_llm_usage_and_80_percent_warning_dedup(db_session):
     dispatched_alerts: list[dict] = []
 
     with patch(
-        "src.services.telemetry._schedule_webhook_dispatch",
+        "src.core.monitoring.telemetry._schedule_webhook_dispatch",
         side_effect=lambda payload: dispatched_alerts.append(payload),
     ):
         # 85% of 10,000 token quota -> should emit llm.quota_warning once
@@ -115,7 +115,7 @@ async def test_router_quota_exceeded_emits_high_alert():
     dispatched: list[dict] = []
 
     with patch(
-        "src.services.telemetry._schedule_webhook_dispatch",
+        "src.core.monitoring.telemetry._schedule_webhook_dispatch",
         side_effect=lambda payload: dispatched.append(payload),
     ):
         await router.verify_and_record_budget(

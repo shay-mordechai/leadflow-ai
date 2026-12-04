@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from src.services.ai.harness import AgentHarness
+from src.core.ai.harness import AgentHarness
 
 
 @pytest.mark.asyncio

@@ -16,13 +16,13 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.testclient import TestClient
 from starlette.datastructures import UploadFile
 
-from src.config import settings
-from src.database.session import get_db
+from src.core.config import settings
+from src.core.database.session import get_db
+from src.core.security import dependencies
+from src.core.security.audit import AuditService
+from src.core.security.dependencies import get_current_user
+from src.modules.integrations.adapters import email as email_module
 from src.routers import auth, sessions
-from src.security import dependencies
-from src.security.audit import AuditService
-from src.security.dependencies import get_current_user
-from src.services.communication import email as email_module
 
 
 def _unsigned_jwt(claims: dict[str, object]) -> str:
@@ -79,7 +79,7 @@ async def test_redis_blocklist_rejects_revoked_token(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Vulnerability: Stateless JWT Revocation; a Redis-blocklisted bearer token must fail immediately."""
-    from src.security import token_revocation
+    from src.core.security import token_revocation
 
     token = auth.create_access_token({"sub": "user@example.com"})
     redis = MagicMock()
@@ -267,7 +267,7 @@ async def test_local_transcription_rejects_paths_outside_upload_storage(
     tmp_path,
 ) -> None:
     """Vulnerability: Malicious Media Processing; user-controlled paths must never reach the local parser."""
-    from src.services.ai import whisper
+    from src.core.ai import whisper
 
     service = whisper.WhisperService()
     monkeypatch.setattr(whisper, "LOCAL_AUDIO_ROOT", tmp_path / "audio")
@@ -285,7 +285,7 @@ async def test_remote_audio_transcriber_does_not_fetch_internal_or_untrusted_url
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Vulnerability: Malicious Media Processing; arbitrary webhook media URLs must not reach the network."""
-    from src.services.ai import whisper
+    from src.core.ai import whisper
 
     service = whisper.WhisperService()
     parser = MagicMock(return_value="transcribed")
@@ -319,7 +319,7 @@ async def test_remote_audio_transcriber_rejects_unapproved_content_type(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Vulnerability: Malicious Media Processing; remote downloads must be audio MIME types, not active content."""
-    from src.services.ai import whisper
+    from src.core.ai import whisper
 
     service = whisper.WhisperService()
     parser = MagicMock(return_value="transcribed")
@@ -366,7 +366,7 @@ async def test_remote_audio_transcriber_enforces_streaming_size_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Vulnerability: Media Memory Exhaustion; streamed provider media must stop at the configured byte ceiling."""
-    from src.services.ai import whisper
+    from src.core.ai import whisper
 
     monkeypatch.setattr(whisper, "MAX_REMOTE_AUDIO_SIZE", 4)
     service = whisper.WhisperService()

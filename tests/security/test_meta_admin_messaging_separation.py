@@ -3,8 +3,8 @@ Unit and integration tests verifying the separation between the Meta Admin Bot a
 token fallback behavior, and absence of autonomous phone number purchasing.
 """
 
-from src.config import Settings
-from src.services.communication.whatsapp import whatsapp_adapter
+from src.core.config import Settings
+from src.modules.integrations.adapters.whatsapp import whatsapp_adapter
 
 
 def test_admin_token_preference_and_fallback():

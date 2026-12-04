@@ -37,8 +37,8 @@ done
 
 OTP=$(ssh -n hetzner-tunnel "podman exec leadflow-backend python3 -c '
 import sys
-from src.database.models import User
-from src.database.session import get_db
+from src.core.database.models import User
+from src.core.database.session import get_db
 
 db = next(get_db())
 user = db.query(User).filter(User.email == sys.argv[1].lower()).first()
@@ -63,8 +63,8 @@ if [[ "$EMAIL" == *@example.com ]]; then
   ssh -n hetzner-tunnel "podman exec leadflow-backend python3 -c '
 import sys
 from sqlalchemy import text
-from src.database.models import User
-from src.database.session import get_db
+from src.core.database.models import User
+from src.core.database.session import get_db
 
 db = next(get_db())
 user = db.query(User).filter(User.email == sys.argv[1].lower()).first()
