@@ -62,6 +62,9 @@ updates:
   - dependency-name: protobuf
     update-types:
     - version-update:semver-major
+  - dependency-name: huggingface-hub
+    update-types:
+    - version-update:semver-major
 - package-ecosystem: docker
   directory: /
   schedule:
