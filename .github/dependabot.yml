@@ -65,6 +65,9 @@ updates:
   - dependency-name: huggingface-hub
     update-types:
     - version-update:semver-major
+  - dependency-name: google-api-core
+    versions:
+    - '>=2.26.0'
 - package-ecosystem: docker
   directory: /
   schedule:
