@@ -1,6 +1,7 @@
 // frontend/components/marketing/Pricing.tsx
 import Link from 'next/link';
 import { Check } from 'lucide-react';
+import { FREE_PLAN, PRO_PLAN } from '@/lib/pricing';
 
 export default function Pricing() {
   return (
@@ -25,35 +26,21 @@ export default function Pricing() {
           {/* Free Sandbox Plan */}
           <div className="rounded-2xl bg-[#0B1322] border border-white/[0.08] p-8 flex flex-col">
             <div className="mb-6">
-              <h3 className="text-xl font-bold text-white mb-1.5">התנסות (Sandbox)</h3>
+              <h3 className="text-xl font-bold text-white mb-1.5">{FREE_PLAN.name}</h3>
               <p className="text-sm text-slate-400">להקמת מאגר הידע ובדיקת הסוכן לפני הפעלה.</p>
             </div>
 
             <div className="flex items-baseline gap-2 mb-8">
-              <span className="text-4xl font-black text-white">חינם</span>
+              <span className="text-4xl font-black text-white">{FREE_PLAN.priceLabel}</span>
             </div>
 
             <ul className="space-y-3.5 text-sm text-slate-300 mb-8 flex-1">
-              <li className="flex items-center gap-3">
-                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                הגדרת פרופיל העסק ומאגר ידע אישי
-              </li>
-              <li className="flex items-center gap-3">
-                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                בדיקת שיחות בסימולטור המובנה
-              </li>
-              <li className="flex items-center gap-3">
-                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                לוח בקרה לניהול לידים ואישורים
-              </li>
-              <li className="flex items-center gap-3 text-slate-500">
-                <Check className="w-4 h-4 text-slate-600 shrink-0" />
-                <span className="line-through">הקצאת מספר וואטסאפ עסקי</span>
-              </li>
-              <li className="flex items-center gap-3 text-slate-500">
-                <Check className="w-4 h-4 text-slate-600 shrink-0" />
-                <span className="line-through">חיבור Webhooks לפייסבוק, אינסטגרם ודפי נחיתה</span>
-              </li>
+              {FREE_PLAN.features.map((feature) => (
+                <li key={feature} className="flex items-center gap-3">
+                  <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                  {feature}
+                </li>
+              ))}
             </ul>
 
             <Link
@@ -68,7 +55,7 @@ export default function Pricing() {
           <div className="rounded-2xl bg-[#0D192B] border border-emerald-400/40 p-8 relative flex flex-col shadow-xl shadow-emerald-950/30">
             <div className="flex items-center justify-between mb-6">
               <div>
-                <h3 className="text-xl font-bold text-white mb-1.5">PRO</h3>
+                <h3 className="text-xl font-bold text-white mb-1.5">{PRO_PLAN.name}</h3>
                 <p className="text-sm text-slate-300">המערכת המלאה לעסק פעיל מקצה לקצה.</p>
               </div>
               <span className="text-xs font-bold text-slate-950 bg-emerald-400 px-3 py-1 rounded-full shrink-0">
@@ -77,31 +64,17 @@ export default function Pricing() {
             </div>
 
             <div className="flex items-baseline gap-2 mb-8">
-              <span className="text-4xl font-black text-white">499 ₪</span>
+              <span className="text-4xl font-black text-white">{PRO_PLAN.priceLabel}</span>
               <span className="text-sm text-slate-400">/ לחודש</span>
             </div>
 
             <ul className="space-y-3.5 text-sm text-slate-200 mb-8 flex-1">
-              <li className="flex items-center gap-3">
-                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                כל היכולות של מסלול ההתנסות
-              </li>
-              <li className="flex items-center gap-3">
-                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                הקצאה אוטומטית של מספר וואטסאפ עסקי
-              </li>
-              <li className="flex items-center gap-3">
-                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                חיבור רשמי ל־WhatsApp Business API
-              </li>
-              <li className="flex items-center gap-3">
-                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                קליטת לידים ישירה מפייסבוק, אינסטגרם ודפי נחיתה
-              </li>
-              <li className="flex items-center gap-3">
-                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                מעבר חלק לנציג אנושי ואישורי פגישות מתוך הדאשבורד
-              </li>
+              {PRO_PLAN.features.map((feature) => (
+                <li key={feature} className="flex items-center gap-3">
+                  <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                  {feature}
+                </li>
+              ))}
             </ul>
 
             <Link
@@ -112,6 +85,10 @@ export default function Pricing() {
             </Link>
           </div>
         </div>
+        <p className="max-w-4xl mx-auto mt-6 text-xs leading-relaxed text-slate-500" dir="rtl">
+          עמלות הודעות WhatsApp Cloud API נגבות ישירות על ידי Meta, בנפרד ממחיר המנוי.
+          לפי תמחור Meta מאוקטובר 2026, 1,000 הודעות שירות חודשיות ראשונות לכל מספר טלפון הן בחינם.
+        </p>
       </div>
     </section>
   );

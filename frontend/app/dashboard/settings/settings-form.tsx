@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Loader2, Info } from "lucide-react";
 import toast from "react-hot-toast";
 
@@ -72,6 +73,18 @@ export default function SettingsForm({ initialData, token }: { initialData: any,
 
     return (
         <form onSubmit={handleSubmit} className="space-y-6">
+            <section className="bg-white p-6 rounded-2xl shadow-sm border border-emerald-100">
+                <h2 className="font-bold text-slate-800 mb-2">חיבור WhatsApp Business בקליק — Coexistence</h2>
+                <p className="text-sm text-slate-500 mb-4">
+                    חבר את WhatsApp Business דרך Meta Embedded Signup והמשך להשתמש באפליקציה לצד האוטומציה.
+                </p>
+                <Link
+                    href="/dashboard/settings/whatsapp"
+                    className="inline-flex items-center justify-center px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition-colors"
+                >
+                    מעבר לחיבור WhatsApp
+                </Link>
+            </section>
             
             {/* Section 1: Identity */}
             <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 space-y-4">

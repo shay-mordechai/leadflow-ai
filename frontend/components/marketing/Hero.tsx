@@ -31,8 +31,8 @@ export default function Hero() {
             </h1>
 
             <p className="text-lg sm:text-xl text-slate-400 leading-relaxed mb-8 max-w-2xl">
-              MyLeads AI קולטת פניות מפייסבוק, מאינסטגרם ומדפי נחיתה, פותחת שיחת וואטסאפ
-              טבעית בשפה של העסק שלך, מסננת את הלקוח ומעבירה אליך רק לידים בשלים לסגירה.
+              MyLeads AI קולטת פניות מ־WhatsApp, אינסטגרם, פייסבוק ודפי נחיתה, פותחת שיחה
+              טבעית בשפה של העסק שלך ומעבירה לצוות לידים בשלים — גם כשפספסת שיחה.
             </p>
 
             <div className="flex flex-col sm:flex-row gap-3.5 mb-8">
@@ -63,6 +63,10 @@ export default function Hero() {
               <span className="inline-flex items-center gap-2">
                 <Check className="w-4 h-4 text-emerald-400" />
                 העברה לנציג אנושי בכל רגע
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <Check className="w-4 h-4 text-emerald-400" />
+                Coexistence, תיאום פגישות ותיבת צוות משותפת
               </span>
             </div>
           </div>

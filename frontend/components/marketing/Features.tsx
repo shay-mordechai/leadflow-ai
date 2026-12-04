@@ -1,5 +1,15 @@
 // frontend/components/marketing/Features.tsx
-import { Clock, PhoneCall, UserCheck, Database } from 'lucide-react';
+import {
+  CalendarCheck,
+  Clock,
+  Database,
+  MessageCircle,
+  PhoneCall,
+  PhoneMissed,
+  Share2,
+  UserCheck,
+  Users,
+} from 'lucide-react';
 
 const STEPS = [
   {
@@ -43,6 +53,35 @@ const CAPABILITIES = [
     title: 'בידוד מידע מלא לכל עסק',
     description: 'כל לקוח פועל במרחב נתונים מבודד לחלוטין עם בקרות פרטיות והגנה על מידע רגיש.',
   },
+  {
+    icon: MessageCircle,
+    title: 'חיבור WhatsApp בקליק',
+    description:
+      'Embedded Signup מחבר את WhatsApp Business, עם Coexistence שמאפשר להמשיך להשתמש גם באפליקציה.',
+  },
+  {
+    icon: CalendarCheck,
+    title: 'קביעת פגישות ב־WhatsApp Flows',
+    description:
+      'טפסים אינטראקטיביים ותשובות מהירות עוזרים ללקוחות לבחור מועד ולשריין פגישה מתוך השיחה.',
+  },
+  {
+    icon: PhoneMissed,
+    title: 'חוזרים למי שפספסנו',
+    description: 'שיחה שלא נענתה מפעילה הודעת WhatsApp יזומה כדי להחזיר את הלקוח לשיחה.',
+  },
+  {
+    icon: Share2,
+    title: 'Meta בכל הערוצים',
+    description:
+      'קליטת הודעות Instagram ו־Facebook לצד Meta CAPI שמחזיר נתוני המרה לקמפיינים.',
+  },
+  {
+    icon: Users,
+    title: 'תיבת צוות ועמידה ב־SLA',
+    description:
+      'תיבת דואר משותפת, חלוקת לידים בסבב והתראות כשהטיפול חורג מזמן השירות שהוגדר.',
+  },
 ];
 
 export default function Features() {
@@ -81,7 +120,7 @@ export default function Features() {
         </div>
 
         {/* Core platform capabilities */}
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {CAPABILITIES.map(({ icon: Icon, title, description }) => (
             <div
               key={title}

@@ -3,6 +3,7 @@
 
 import toast from 'react-hot-toast';
 import { useState } from "react";
+import Link from "next/link";
 import { LayoutTemplate, Megaphone, Camera, Zap, Settings, X, Copy, CheckCircle2, RefreshCw } from "lucide-react";
 
 interface Integration {
@@ -38,6 +39,11 @@ export default function IntegrationsClient({
     const [instagramAccountId, setInstagramAccountId] = useState(initialIgId);
     const [rotating, setRotating] = useState(false);
     const [savingMeta, setSavingMeta] = useState(false);
+    const [pixelId, setPixelId] = useState("");
+    const [accessToken, setAccessToken] = useState("");
+    const [capiConfigured, setCapiConfigured] = useState(false);
+    const [savingCapi, setSavingCapi] = useState(false);
+    const [disconnectingCapi, setDisconnectingCapi] = useState(false);
 
     const integrations: Integration[] = [
         {
@@ -153,6 +159,48 @@ export default function IntegrationsClient({
         }
     };
 
+    const handleSaveCapi = async (event: React.FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        setSavingCapi(true);
+        try {
+            const res = await fetch("/api/v1/settings/meta-capi", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ pixel_id: pixelId.trim(), access_token: accessToken }),
+            });
+            if (res.ok) {
+                setAccessToken("");
+                setCapiConfigured(true);
+                toast.success("הגדרות Meta CAPI נשמרו בהצלחה!");
+            } else {
+                toast.error("שגיאה בשמירת הגדרות Meta CAPI");
+            }
+        } catch {
+            toast.error("שגיאת תקשורת בשמירת הגדרות Meta CAPI");
+        } finally {
+            setSavingCapi(false);
+        }
+    };
+
+    const handleDisconnectCapi = async () => {
+        setDisconnectingCapi(true);
+        try {
+            const res = await fetch("/api/v1/settings/meta-capi", { method: "DELETE" });
+            if (res.ok) {
+                setPixelId("");
+                setAccessToken("");
+                setCapiConfigured(false);
+                toast.success("חיבור Meta CAPI נותק");
+            } else {
+                toast.error("שגיאה בניתוק Meta CAPI");
+            }
+        } catch {
+            toast.error("שגיאת תקשורת בניתוק Meta CAPI");
+        } finally {
+            setDisconnectingCapi(false);
+        }
+    };
+
     return (
         <div className="space-y-8" dir="rtl">
             <div className="mb-8">
@@ -165,6 +213,91 @@ export default function IntegrationsClient({
                         : "הגדר את מקורות הלידים (דפי נחיתה, פייסבוק ואינסטגרם) כדי שהבוט יגיב באופן מיידי."}
                 </p>
             </div>
+
+            <section className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 className="text-xl font-bold text-slate-800">Meta CAPI ו־Pixel</h2>
+                        <p className="text-sm text-slate-600 mt-1">
+                            שליחת אירועי המרה ל־Meta כדי למדוד ולשפר את ביצועי הקמפיינים.
+                        </p>
+                    </div>
+                    {capiConfigured && (
+                        <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1 text-xs font-bold">
+                            מחובר (CAPI פעיל)
+                        </span>
+                    )}
+                </div>
+                <form onSubmit={handleSaveCapi} className="space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="space-y-1">
+                            <label htmlFor="meta-pixel-id" className="block text-xs font-bold text-slate-500">
+                                מזהה Pixel
+                            </label>
+                            <input
+                                id="meta-pixel-id"
+                                type="text"
+                                value={pixelId}
+                                onChange={(event) => setPixelId(event.target.value)}
+                                inputMode="numeric"
+                                autoComplete="off"
+                                required
+                                dir="ltr"
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-800 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                        </div>
+                        <div className="space-y-1">
+                            <label htmlFor="meta-capi-access-token" className="block text-xs font-bold text-slate-500">
+                                Access Token (נשמר בשרת ולא יוצג שוב)
+                            </label>
+                            <input
+                                id="meta-capi-access-token"
+                                type="password"
+                                value={accessToken}
+                                onChange={(event) => setAccessToken(event.target.value)}
+                                autoComplete="new-password"
+                                required
+                                dir="ltr"
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-800 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                        </div>
+                    </div>
+                    <div className="flex flex-wrap gap-3">
+                        <button
+                            type="submit"
+                            disabled={savingCapi || !pixelId.trim() || !accessToken}
+                            className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-6 py-3 rounded-xl shadow-md transition-all disabled:opacity-50"
+                        >
+                            {savingCapi ? "שומר..." : "שמירת הגדרות CAPI"}
+                        </button>
+                        {capiConfigured && (
+                            <button
+                                type="button"
+                                onClick={handleDisconnectCapi}
+                                disabled={disconnectingCapi}
+                                className="bg-white border border-red-200 text-red-700 hover:bg-red-50 font-bold px-6 py-3 rounded-xl transition-colors disabled:opacity-50"
+                            >
+                                {disconnectingCapi ? "מנתק..." : "ניתוק Meta CAPI"}
+                            </button>
+                        )}
+                    </div>
+                </form>
+            </section>
+
+            <section className="bg-emerald-50 border border-emerald-100 p-6 rounded-2xl flex flex-wrap items-center justify-between gap-4">
+                <div>
+                    <h2 className="font-bold text-slate-800">חיבור WhatsApp Business בקליק — Coexistence</h2>
+                    <p className="text-sm text-slate-600 mt-1">
+                        חבר את החשבון העסקי דרך Meta Embedded Signup והשאר את האפליקציה בשימוש.
+                    </p>
+                </div>
+                <Link
+                    href="/dashboard/settings/whatsapp"
+                    className="inline-flex items-center justify-center px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition-colors"
+                >
+                    חיבור WhatsApp
+                </Link>
+            </section>
 
             {/* Lead Sources & Webhook Section */}
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm mb-8 space-y-6">

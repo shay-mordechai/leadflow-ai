@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Gift, CreditCard, Loader2 } from "lucide-react";
 import toast from "react-hot-toast"; // Added toast import
+import { PRO_PLAN } from "@/lib/pricing";
 
 export default function BillingForm({ token }: { token: string }) {
     const router = useRouter();
@@ -72,8 +73,16 @@ export default function BillingForm({ token }: { token: string }) {
             <div>
                 <h3 className="font-bold text-slate-800 mb-2">שדרוג לתוכנית PRO</h3>
                 <p className="text-sm text-slate-500 mb-4">
-                    שדרוג לתוכנית המלאה בעלות של 499₪ לחודש. התשלום מבוצע בצורה מאובטחת.
+                    שדרוג לתוכנית המלאה בעלות של {PRO_PLAN.priceLabel} לחודש. התשלום מבוצע בצורה מאובטחת.
                 </p>
+                <ul className="mb-4 space-y-2 text-sm text-slate-600">
+                    {PRO_PLAN.features.map((feature) => (
+                        <li key={feature} className="flex items-start gap-2">
+                            <span className="text-emerald-600" aria-hidden="true">✓</span>
+                            <span>{feature}</span>
+                        </li>
+                    ))}
+                </ul>
                 <button 
                     onClick={handlePaymentClick}
                     className="w-full bg-slate-900 text-white py-4 rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-slate-800 transition active:scale-95"
